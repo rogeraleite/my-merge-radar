@@ -5,8 +5,14 @@ Usage:
   collect.py snapshot <cwd> [--self <sessionId>] [--ff-ttl <seconds>] [--lang en|pt]
   collect.py diff <cwd> <branch> [--lang en|pt]
   collect.py about <cwd> <branch> [--lang en|pt]
+  collect.py commits <cwd> <branch> [--lang en|pt]
+  collect.py pulse <cwd> [--ledger] [--lang en|pt]   (ledger JSON on stdin)
 
-Read-only: nothing here changes the repository, its worktrees or FlutterFlow.
+The snapshot also takes --ledger: the epics ledger the pane keeps, on stdin, answered
+updated in the snapshot's "ledger" field.
+
+Read-only: nothing here changes the repository, its worktrees or FlutterFlow. `pulse`
+writes its facts file into the system's temporary folder, never into the repository.
 The merge simulation uses `git merge-tree --write-tree`, which writes loose
 objects into Git's object store but touches no branch, index or file.
 """
@@ -53,6 +59,15 @@ MSG = {
         "ago_hour": "{n} hour(s) ago",
         "ago_minute": "{n} minute(s) ago",
         "ago_now": "just now",
+        "tri_merged": "Already in {base}: nothing is lost by deleting it",
+        "tri_equivalent": "Its changes are already in {base} (cherry-picked or squashed): nothing is lost by deleting it",
+        "tri_stale": "No commit for {n} day(s), no open conversation and nothing uncommitted: looks abandoned",
+        "tri_recent": "Last commit {n} day(s) ago",
+        "tri_live": "Open conversation on it",
+        "tri_dirty": "Uncommitted work in its worktree",
+        "tri_worktree": "Has a worktree: remove the worktree before deleting the branch",
+        "tri_partial": "{n} of its {total} commit(s) are already in {base}",
+        "tri_self": "This conversation is on it",
     },
     "pt": {
         "not_repo": "{cwd} não é um repositório Git.",
@@ -79,8 +94,23 @@ MSG = {
         "ago_hour": "há {n} hora(s)",
         "ago_minute": "há {n} minuto(s)",
         "ago_now": "agora há pouco",
+        "tri_merged": "Já está na {base}: apagar não perde nada",
+        "tri_equivalent": "As mudanças já estão na {base} (cherry-pick ou squash): apagar não perde nada",
+        "tri_stale": "Sem commit há {n} dia(s), sem conversa aberta e sem nada pendente: parece abandonada",
+        "tri_recent": "Último commit há {n} dia(s)",
+        "tri_live": "Tem conversa aberta nela",
+        "tri_dirty": "Tem trabalho não commitado na worktree",
+        "tri_worktree": "Tem worktree: remova a worktree antes de apagar a branch",
+        "tri_partial": "{n} de {total} commit(s) dela já estão na {base}",
+        "tri_self": "Esta conversa está nela",
     },
 }
+
+STALE_DAYS = 21
+STALE_DAYS_REMOTE_ONLY = 14  # no local branch and no worktree: nobody is working on it here
+PULSE_THRESHOLD = 5
+PULSE_DIR = "version-pulse"
+PULSE_META = re.compile(r'<meta\s+name="version-pulse"\s+content="([^"]+)"', re.I)
 LANG = "en"
 
 
@@ -607,6 +637,342 @@ def areas_touched(root, base, ref, dirty):
     return {"files": len(files), "folders": [{"path": p, "files": n} for p, n in top[:6]], "more": max(0, len(top) - 6)}
 
 
+# ---------------------------------------------------------------- cleanup triage
+
+def days_since(iso):
+    try:
+        then = calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))
+        # %(committerdate:iso-strict) carries the offset: undo it to compare in UTC.
+        m = re.search(r"([+-])(\d\d):(\d\d)$", iso)
+        if m:
+            off = (int(m.group(2)) * 3600 + int(m.group(3)) * 60) * (1 if m.group(1) == "+" else -1)
+            then -= off
+    except (TypeError, ValueError):
+        return None
+    return max(0, int((time.time() - then) // 86400))
+
+
+def cherry_counts(root, base, ref):
+    """(commits whose change is not in base yet, total commits) by patch id, as `git cherry` sees them."""
+    out = git_out(root, "cherry", base, ref)
+    lines = [l for l in out.splitlines() if l[:1] in "+-"]
+    return sum(1 for l in lines if l.startswith("+")), len(lines)
+
+
+def triage(root, base, item):
+    """Can this branch go? verdict: merged | equivalent | stale | keep, with the reasons."""
+    days = days_since(item.get("date") or "")
+    live = [s for s in item["sessions"] if not s["isSelf"]]
+    reasons = []
+    if item.get("merged") and not item["dirty"]:
+        verdict = "merged"
+        reasons.append(t("tri_merged", base=base))
+    else:
+        pending, total = cherry_counts(root, base, item["name"])
+        if total and pending == 0 and not item["dirty"]:
+            verdict = "equivalent"
+            reasons.append(t("tri_equivalent", base=base))
+        elif days is not None and not live and not item["dirty"] and \
+                days >= (STALE_DAYS_REMOTE_ONLY if item.get("isRemote") else STALE_DAYS):
+            verdict = "stale"
+            reasons.append(t("tri_stale", n=days))
+            if total and pending < total:
+                reasons.append(t("tri_partial", n=total - pending, total=total, base=base))
+        else:
+            verdict = "keep"
+            if days is not None:
+                reasons.append(t("tri_recent", n=days))
+            if live:
+                reasons.append(t("tri_live"))
+            if item["dirty"]:
+                reasons.append(t("tri_dirty"))
+    block = None
+    if any(s["isSelf"] for s in item["sessions"]):
+        block = t("tri_self")
+    elif live:
+        block = t("tri_live")
+    elif item.get("worktree") and not item.get("isRemote"):
+        block = t("tri_worktree")
+    return {"verdict": verdict, "reasons": reasons, "days": days,
+            "canDelete": verdict != "keep" and block is None, "deleteBlock": block}
+
+
+# ---------------------------------------------------------------- epics ledger and version pulse
+#
+# An epic is a branch that was open (it had commits of its own) and then closed into the base:
+# merged (its tip is in the base) or squashed (its changes are). The pane keeps a ledger of the
+# branches it saw open, in Claude Code's store, and hands it to the collector on stdin; the
+# collector says which ones closed since. Merge commits on the base count too, for branches
+# merged while the pane was not looking. A version pulse is due every PULSE_THRESHOLD epics.
+
+def is_ancestor(root, a, b):
+    return bool(a and b) and git(root, "merge-base", "--is-ancestor", a, b)[0] == 0
+
+
+def short_of(name, remote):
+    return name.split("/", 1)[1] if remote and "/" in name else name
+
+
+def update_ledger(root, base, ledger, active, now_iso):
+    ledger = {"open": dict((ledger or {}).get("open") or {}), "closed": list((ledger or {}).get("closed") or [])}
+    base_sha = git_out(root, "rev-parse", base)
+    seen = {}
+    for b in active:
+        if b["ahead"] == 0:
+            continue
+        tip = git_out(root, "rev-parse", b["name"])
+        sp = b.get("sprint") or {}
+        old = ledger["open"].get(b["name"]) or {}
+        seen[b["name"]] = {
+            "tip": tip, "fork": git_out(root, "merge-base", base, b["name"]), "remote": bool(b.get("isRemote")),
+            "firstSeen": old.get("firstSeen") or now_iso, "lastSeen": now_iso,
+            "title": sp.get("title") or old.get("title"), "goal": sp.get("goal") or old.get("goal"),
+        }
+    open_short = {short_of(n, e["remote"]) for n, e in seen.items()}
+    for name, e in ledger["open"].items():
+        if name in seen:
+            continue
+        if short_of(name, e.get("remote")) in open_short:
+            continue  # the same work lives on under its local or remote name
+        how = None
+        if is_ancestor(root, e.get("tip"), base_sha):
+            how = "merge"
+        else:
+            pending, total = cherry_counts(root, base, e.get("tip") or "")
+            if total and pending == 0:
+                how = "squash"
+        if how:
+            ledger["closed"].append(dict(e, name=short_of(name, e.get("remote")), how=how, closedAt=now_iso, base=base_sha))
+    ledger["open"] = seen
+    ledger["closed"] = ledger["closed"][-200:]
+    return ledger
+
+
+def pulse_markers(main_root):
+    folder = os.path.join(main_root, PULSE_DIR)
+    found = []
+    if not os.path.isdir(folder):
+        return found
+    for name in os.listdir(folder):
+        if not name.endswith(".html"):
+            continue
+        try:
+            head = open(os.path.join(folder, name), encoding="utf-8").read(8192)
+        except OSError:
+            continue
+        m = PULSE_META.search(head)
+        if not m:
+            continue
+        meta = dict(kv.split("=", 1) for kv in m.group(1).split(";") if "=" in kv)
+        try:
+            meta["n"] = int(meta.get("n", "0"))
+        except ValueError:
+            continue
+        meta["file"] = f"{PULSE_DIR}/{name}"
+        found.append(meta)
+    return sorted(found, key=lambda x: x["n"])
+
+
+SYNC_MERGE = r"Merge (remote-tracking )?branch '(origin/)?{base}'|Merge .*origin/{base}\b"
+
+
+def merge_epics(root, base, since):
+    """Branches merged into the base with a merge commit after `since` (first-parent history)."""
+    if not since:
+        return []
+    sync = re.compile(SYNC_MERGE.format(base=re.escape(base)), re.I)
+    out = git_out(root, "log", "--first-parent", "--merges", "--format=%H\x1f%P\x1f%s\x1f%cI", f"{since}..{base}")
+    epics = []
+    for line in out.splitlines():
+        sha, parents, subject, date = (line.split("\x1f") + [""] * 4)[:4]
+        ps = parents.split()
+        if len(ps) < 2 or sync.search(subject) or is_ancestor(root, ps[1], ps[0]):
+            continue
+        m = re.search(r"Merge (?:remote-tracking )?branch '([^']+)'|bring (\S+) into|Merge pull request #\d+ from (\S+)", subject)
+        name = next((g for g in (m.groups() if m else []) if g), None) or subject[:60]
+        epics.append({"name": name, "tip": ps[1], "fork": git_out(root, "merge-base", ps[0], ps[1]),
+                      "how": "merge-commit", "closedAt": date, "title": None, "goal": None, "merge": sha})
+    return epics
+
+
+def pulse_window(root, base, main_root, ledger):
+    markers = pulse_markers(main_root)
+    last = markers[-1] if markers else None
+    since, kind, label = None, "none", None
+    if last and git(root, "cat-file", "-e", f"{last.get('base', '')}^{{commit}}")[0] == 0:
+        since, kind, label = last["base"], "pulse", last["file"]
+    else:
+        tag = git_out(root, "describe", "--tags", "--abbrev=0", base)
+        if tag:
+            since, kind, label = git_out(root, "rev-parse", f"{tag}^{{commit}}"), "tag", tag
+    epics = []
+    for e in (ledger or {}).get("closed") or []:
+        tip = e.get("tip")
+        if since and e.get("how") == "merge" and is_ancestor(root, tip, since):
+            continue
+        if kind == "pulse" and e.get("how") == "squash" and (e.get("closedAt") or "") <= (last.get("at") or ""):
+            continue
+        epics.append(e)
+    for m in merge_epics(root, base, since):
+        if any(is_ancestor(root, e.get("tip"), m["tip"]) for e in epics):
+            continue
+        epics.append(m)
+    epics.sort(key=lambda e: e.get("closedAt") or "")
+    commits = git_out(root, "rev-list", "--count", f"{since}..{base}" if since else base)
+    return {
+        "number": (last["n"] + 1) if last else 1,
+        "since": {"kind": kind, "label": label, "sha": since[:9] if since else None},
+        "sinceFull": since,
+        "epics": [{"name": e["name"], "how": e["how"], "closedAt": e.get("closedAt"), "when": ago(e.get("closedAt")),
+                   "title": e.get("title"), "goal": e.get("goal"), "tip": e.get("tip"), "fork": e.get("fork")}
+                  for e in epics],
+        "threshold": PULSE_THRESHOLD,
+        "ready": len(epics) >= PULSE_THRESHOLD,
+        "dir": PULSE_DIR,
+        "lastFile": last["file"] if last else None,
+        "commits": int(commits) if commits.isdigit() else 0,
+    }
+
+
+# Where a changed file belongs in a pulse report.
+TEST_TYPES = [
+    (r"(^|/)(test|spec)/(system|browser|features|e2e)/|(^|/)integration_test/|(^|/)e2e/|\.e2e\.", "system/E2E"),
+    (r"(^|/)(test|spec)/(integration|requests|request|controllers|api)/", "integration"),
+    (r"(^|/)(test|spec)/smoke/", "smoke"),
+    (r"(^|/)(test|spec)/", "unit"),
+    (r"(_test|_spec)\.\w+$|\.(test|spec)\.\w+$", "unit"),
+]
+SCREEN_RE = re.compile(r"(^|/)app/(views|components|javascript|assets/stylesheets)/|\.(erb|haml|slim|html|css|scss|tsx|jsx|vue|svelte)$|(^|/)lib/.*(pages|screens|widgets|components)/")
+DOC_RE = re.compile(r"\.(md|mdx|rst|adoc)$|(^|/)docs?/")
+
+
+def classify(path):
+    for pattern, kind in TEST_TYPES:
+        if re.search(pattern, path):
+            return "test", kind
+    if path.startswith(PULSE_DIR + "/"):
+        return "pulse", None
+    if DOC_RE.search(path):
+        return "doc", None
+    if SCREEN_RE.search(path):
+        return "screen", None
+    if re.search(r"(^|/)config/routes\.rb$|(^|/)routes?\.\w+$", path):
+        return "route", None
+    if re.search(r"(^|/)db/migrate/|/migrations?/", path):
+        return "migration", None
+    return "other", None
+
+
+def files_section(root, rng):
+    out = git_out(root, "diff", "--name-status", "--find-renames", rng)
+    groups = {}
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 2:
+            continue
+        status, path = parts[0][:1], parts[-1]
+        kind, sub = classify(path)
+        label = f"{path}" + (f"  [{sub}]" if sub else "")
+        groups.setdefault(kind, []).append(f"{status} {label}")
+    order = [("screen", "Screens / UI"), ("route", "Routes"), ("doc", "Documentation"), ("test", "Tests (type)"),
+             ("migration", "Migrations"), ("other", "Other code")]
+    parts = []
+    for kind, title in order:
+        items = groups.get(kind) or []
+        if not items:
+            continue
+        shown = items if kind != "other" else items[:60]
+        parts.append(f"#### {title} ({len(items)})\n" + "\n".join(f"- {x}" for x in shown)
+                     + (f"\n- … {len(items) - len(shown)} more" if len(shown) < len(items) else ""))
+    return "\n\n".join(parts) or "(no file changes)"
+
+
+def pulse_facts(cwd, ledger):
+    """The material for a version-pulse report, written as Markdown into the temp folder."""
+    snap = snapshot(cwd, None, 10**9, ledger)
+    if not snap.get("ok"):
+        return snap
+    root, base = snap["repo"]["mainRoot"], snap["repo"]["base"]
+    p = snap["pulse"]
+    since = p.get("sinceFull")
+    head = git_out(root, "rev-parse", base)
+    rng = f"{since}..{head}" if since else head
+    out = [f"# Facts for version pulse {p['number']} of {snap['repo']['name']}",
+           f"- Base branch: {base} at {head}",
+           f"- Window: {('since ' + p['since']['kind'] + ' ' + str(p['since']['label'])) if since else 'whole history'} "
+           f"({p['commits']} commit(s) on {base})",
+           f"- Epics closed in the window: {len(p['epics'])} (threshold {p['threshold']})"]
+    version = os.path.join(root, "VERSION")
+    if os.path.isfile(version):
+        try:
+            out.append(f"- Project VERSION file: {open(version, encoding='utf-8').read().strip()}")
+        except OSError:
+            pass
+    out.append(f"- Previous pulse report: {p['lastFile'] or 'none'}")
+    manual = os.path.join(root, PULSE_DIR, "manual.html")
+    out.append(f"- Cumulative manual: {PULSE_DIR}/manual.html ({'exists' if os.path.isfile(manual) else 'not created yet'})")
+    for i, e in enumerate(p["epics"], 1):
+        out.append(f"\n## Epic {i}: {e['name']} ({e['how']}, closed {e.get('closedAt') or '?'})")
+        if e.get("title") or e.get("goal"):
+            out.append(f"Sprint: {e.get('title') or ''} — goal: {e.get('goal') or '?'}")
+        tip, fork = e.get("tip"), e.get("fork")
+        if tip and git(root, "cat-file", "-e", f"{tip}^{{commit}}")[0] == 0:
+            erng = f"{fork}..{tip}" if fork else tip
+            log = git_out(root, "log", "--format=- %h %s%n%w(0,4,4)%b", "-n40", erng)
+            out.append("### Commits\n" + re.sub(r"\n{2,}", "\n", log))
+            out.append("### Files\n" + files_section(root, erng if fork else f"{tip}~1..{tip}"))
+        else:
+            out.append("(the epic's commits are no longer in this repository)")
+    out.append(f"\n## Everything that changed on {base} in the window (includes direct commits)")
+    log = git_out(root, "log", "--first-parent", "--format=- %h %cs %s", "-n150", rng)
+    out.append("### Commits (first-parent, newest first)\n" + log)
+    out.append("### Files\n" + (files_section(root, rng) if since else "(whole history: read the repository)"))
+    key = hashlib.sha1(root.encode()).hexdigest()[:12]
+    path = os.path.join(TMP, f"my-merge-radar-pulse-{key}-{p['number']}.md")
+    try:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(out) + "\n")
+    except OSError as exc:
+        return {"ok": False, "error": str(exc)}
+    marker = f"n={p['number']};base={head};at={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}"
+    return {"ok": True, "path": path, "number": p["number"], "marker": marker, "dir": PULSE_DIR,
+            "epics": len(p["epics"]), "root": root, "lastFile": p["lastFile"]}
+
+
+# ---------------------------------------------------------------- commits of one branch, for a model
+
+def branch_commits(cwd, branch):
+    info = repo_info(cwd)
+    if not info:
+        return {"ok": False, "error": t("not_repo", cwd=cwd)}
+    root, base = info["mainRoot"], info["base"]
+    out = git_out(root, "log", f"-n{MAX_COMMITS_PER_BRANCH}", "--format=\x1e%h\x1f%s\x1f%b\x1f", "--name-status",
+                  f"{base}..{branch}")
+    items = []
+    for chunk in out.split("\x1e"):
+        if not chunk.strip():
+            continue
+        fields = chunk.split("\x1f")
+        if len(fields) < 4:
+            continue
+        short, subject, body, files = fields[0].strip(), fields[1], fields[2].strip(), fields[3]
+        names = [l for l in files.strip().splitlines() if l.strip()]
+        items.append({"short": short, "subject": subject, "body": body[:600], "files": names[:25], "more": max(0, len(names) - 25)})
+    parts = [f"Branch: {branch} (base {base}); {len(items)} commit(s), newest first."]
+    sp = None
+    try:
+        sp = sprint_status(root, base, branch, branch.split("/", 1)[1] if branch.startswith("origin/") else branch, None)
+    except Exception:  # noqa: BLE001 - the sprint is optional context
+        sp = None
+    if sp and (sp.get("title") or sp.get("goal")):
+        parts.append(f"Sprint: {sp.get('title') or ''} — goal: {sp.get('goal') or '?'}")
+    for c in items:
+        files = "\n".join(f"    {f}" for f in c["files"]) + (f"\n    … {c['more']} more" if c["more"] else "")
+        body = ("\n  body: " + c["body"].replace("\n", " ")) if c["body"] else ""
+        parts.append(f"- {c['short']}: {c['subject']}{body}\n  files:\n{files}")
+    return {"ok": True, "branch": branch, "shorts": [c["short"] for c in items], "context": "\n".join(parts)[:30000]}
+
+
 # ---------------------------------------------------------------- FlutterFlow (optional)
 
 def flutterflow(main_root, ttl):
@@ -738,7 +1104,7 @@ def graph(root, base, refs, labels):
 
 # ---------------------------------------------------------------- snapshot
 
-def snapshot(cwd, self_id, ff_ttl):
+def snapshot(cwd, self_id, ff_ttl, ledger=None):
     info = repo_info(cwd)
     if not info:
         return {"ok": False, "error": t("not_repo", cwd=cwd)}
@@ -771,7 +1137,7 @@ def snapshot(cwd, self_id, ff_ttl):
                      "worktree": wts.get(name), "harness": harness.get(name),
                      "commits": [], "conflicts": [], "dirty": [], "sprint": None,
                      "description": None, "areas": None, "history": [], "historyMore": 0,
-                     "blockers": [], "notes": [], "safe": False})
+                     "blockers": [], "notes": [], "safe": False, "triage": None})
         item["sessions"] = sessions_for(name, wts.get(name))
         if item["worktree"] and os.path.isdir(item["worktree"]):
             out = git_out(item["worktree"], "status", "--porcelain=v1", "--untracked-files=normal")
@@ -779,6 +1145,7 @@ def snapshot(cwd, self_id, ff_ttl):
         # No commits of its own AND a clean worktree = already in the base. With pending files it is
         # work in progress that has not been committed yet: treating it as merged would lose work.
         if ahead == 0 and not item["dirty"]:
+            item["triage"] = triage(root, base, item)
             merged.append(item)
             continue
         graph_refs.append(name)
@@ -838,11 +1205,14 @@ def snapshot(cwd, self_id, ff_ttl):
         item["blockers"] = blockers
         item["notes"] = notes
         item["safe"] = not blockers
+        item["triage"] = triage(root, base, item)
         active.append(item)
 
     active.sort(key=lambda b: b.get("date") or "", reverse=True)
     merged.sort(key=lambda b: b.get("date") or "", reverse=True)
     claimed = {s["sessionId"] for b in active for s in b["sessions"]}
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    new_ledger = update_ledger(root, base, ledger, active, now_iso)
 
     return {
         "ok": True,
@@ -860,6 +1230,8 @@ def snapshot(cwd, self_id, ff_ttl):
         "flutterflow": flutterflow(root, ff_ttl),
         "sessionsTotal": len(sessions),
         "generatedAt": time.strftime("%H:%M:%S"),
+        "pulse": pulse_window(root, base, root, new_ledger),
+        "ledger": new_ledger,
     }
 
 
@@ -926,10 +1298,20 @@ def main(argv):
         print(json.dumps({"ok": False, "error": t("usage")}))
         return
     cmd, cwd = argv[1], argv[2]
+    ledger = None
+    if "--ledger" in argv:
+        try:
+            ledger = json.loads(sys.stdin.read() or "null")
+        except ValueError:
+            ledger = None
     if cmd == "snapshot":
         self_id = argv[argv.index("--self") + 1] if "--self" in argv else None
         ttl = int(argv[argv.index("--ff-ttl") + 1]) if "--ff-ttl" in argv else 300
-        print(json.dumps(snapshot(cwd, self_id, ttl), ensure_ascii=False))
+        print(json.dumps(snapshot(cwd, self_id, ttl, ledger), ensure_ascii=False))
+    elif cmd == "pulse":
+        print(json.dumps(pulse_facts(cwd, ledger), ensure_ascii=False))
+    elif cmd == "commits" and len(argv) > 3 and not argv[3].startswith("--"):
+        print(json.dumps(branch_commits(cwd, argv[3]), ensure_ascii=False))
     elif cmd == "about" and len(argv) > 3 and not argv[3].startswith("--"):
         print(json.dumps(about(cwd, argv[3]), ensure_ascii=False))
     elif cmd == "diff" and len(argv) > 3 and not argv[3].startswith("--"):

@@ -38,7 +38,13 @@ Requirements: Git and Python 3 on the `PATH`. The FlutterFlow CLI is optional (s
   - the Claude conversations open on that branch or its worktree, busy or idle;
   - the sprint status read from a `status.md`, when the project uses that convention (see below);
   - a verdict: **Safe to merge** or **Do not merge yet**, with the blockers.
+- A cleanup verdict on every branch, with the reasons:
+  - **Can go: already merged** — its tip is in `main`;
+  - **Can go: its changes are already in** — every commit is in `main` by patch (cherry-picked or squashed);
+  - **Stalled** — no commit for 21 days (14 for a branch that exists only on the remote), no open conversation, nothing uncommitted;
+  - **Alive** — anything else.
 - Branches already merged into `main`, collapsed at the end.
+- A **version pulse** box at the top (see below).
 - FlutterFlow branches (active and open), when the repository has `.flutterflow/config.yaml` and the `flutterflow` CLI is installed. The list is cached for 5 minutes.
 
 The pane refreshes every minute, and has a **Refresh now** button.
@@ -54,13 +60,34 @@ A branch is green only when none of these is true:
 3. The worktree has uncommitted files, or the branch has no commits yet.
 4. The project uses sprint `status.md` files, and the branch's one does not say the stage is done and reviewed (or the branch has none).
 
+## Version pulse
+
+The radar is for working in pulses: open several branches, close them into `main`, and every 5 closed branches (epics) write down what the product gained.
+
+An **epic** is a branch the pane saw open (with commits of its own) that then closed into `main`: merged, or squashed (all its changes are in `main`). A branch deleted without its changes in `main` is not an epic. The pane keeps the branches it saw open in Claude Code's plugin store, per repository, so it only knows about the branches it saw while it was open; merge commits on `main` count too, for branches merged while it was closed.
+
+The box shows the pulse number, the epics closed since the last pulse (or since the last tag, before the first pulse), and a button:
+
+- **Generate version-pulse N**, once 5 epics have closed;
+- **Generate version-pulse N early (k/5)** before that.
+
+Pressing it gathers the facts (each epic's sprint goal, commits and changed files, sorted into screens, routes, docs, tests by type and migrations) into a file in the system's temporary folder, and writes a request into your message box. Nothing is sent until you press Enter. The request asks Claude to write, in the repository:
+
+- `version-pulse/pulse-NNN.html`: a self-contained page with the pulse summary, each epic, screens and docs that changed, and the use cases now supported with whether tests cover them and which kinds;
+- `version-pulse/manual.html`: the user manual, extended at every pulse;
+- `version-pulse/index.html`: the list of pulses.
+
+Each pulse page carries `<meta name="version-pulse" content="n=…;base=<sha>;at=…">`. The pane reads it to number the next pulse and to start the next window at that commit. The pulse number is the pulse's own: the pane never changes the project's `VERSION`, `CHANGELOG` or tags.
+
 ## Buttons
 
 - **Summarize with Claude**: gathers the branch's sprint documents, commits, changed files and conversation prompts, and asks Claude Haiku for a summary of at most 4 sentences. It runs only when you press it, through your Claude Code session's own account, and counts toward the session's cost.
+- **Explain commits**: asks Claude Haiku for one sentence per commit (what changed and what for) and one line saying what the whole branch is. The explanations show under each commit and are kept across sessions, marked when the branch has changed since. It runs only when you press it, and counts toward the session's cost.
 - **Commits**: the commits the branch has and `main` does not.
 - **View diff**: the branch's diff against `main` (up to about 90 KB).
 - **Ask Claude to merge**: writes a merge request, with the current blockers, into your message box. Nothing is sent until you press Enter.
 - **Message the conversation**: sends a message to the Claude conversations working on that branch.
+- **Delete branch** / **Delete on the remote**: shown on branches whose verdict is not "Alive", and only when no other conversation is on the branch and it has no worktree. The first press asks for a confirmation; the second runs `git branch -d` (merged) or `git branch -D` (squashed or stalled), or `git push <remote> --delete <branch>` for a branch that exists only on the remote. The pane lists the branches it deleted with the command that brings each one back.
 
 ## Language
 
@@ -102,7 +129,7 @@ The state dir comes from an environment variable whose name ends in `_HARNESS_ST
 
 ## What it changes
 
-The collector (`scripts/collect.py`) only reads. The one side effect is `git merge-tree`, which writes loose objects into the Git object store without touching any branch, index or file. The FlutterFlow CLI runs in a temporary folder, never inside your repository.
+The collector (`scripts/collect.py`) only reads. Deleting a branch happens only through the two-press button above, and the pulse report is written by Claude, after you send the request. The collector's one side effect is `git merge-tree`, which writes loose objects into the Git object store without touching any branch, index or file. The FlutterFlow CLI runs in a temporary folder, never inside your repository.
 
 To find the conversations of each branch, the collector reads the transcripts of the repository's own folders in `~/.claude/projects` (the main checkout and its worktrees, nothing else) and keeps a small index in the system's temporary folder, so later refreshes read only what was added. The first refresh on a large history can take some seconds.
 

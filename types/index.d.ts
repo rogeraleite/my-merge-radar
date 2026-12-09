@@ -58,6 +58,61 @@ export type Summary = {
   failed: string | null
 }
 
+export type Triage = {
+  verdict: 'merged' | 'equivalent' | 'stale' | 'keep'
+  reasons: string[]
+  days: number | null
+  canDelete: boolean
+  deleteBlock: string | null
+}
+
+export type Explanation = {
+  sha: string
+  headline: string
+  commits: Record<string, string>
+  pending: boolean
+  failed: string | null
+}
+
+export type LedgerEntry = {
+  tip: string
+  fork: string
+  remote: boolean
+  firstSeen: string
+  lastSeen: string
+  title: string | null
+  goal: string | null
+}
+
+export type ClosedEpic = LedgerEntry & { name: string; how: 'merge' | 'squash'; closedAt: string; base: string }
+
+export type Ledger = { open: Record<string, LedgerEntry>; closed: ClosedEpic[] }
+
+export type Epic = {
+  name: string
+  how: 'merge' | 'squash' | 'merge-commit'
+  closedAt: string | null
+  when: string
+  title: string | null
+  goal: string | null
+  tip: string | null
+  fork: string | null
+}
+
+export type Pulse = {
+  number: number
+  since: { kind: 'pulse' | 'tag' | 'none'; label: string | null; sha: string | null }
+  sinceFull: string | null
+  epics: Epic[]
+  threshold: number
+  ready: boolean
+  dir: string
+  lastFile: string | null
+  commits: number
+}
+
+export type Deleted = { name: string; sha: string; remote: boolean; at: string }
+
 export type Branch = {
   name: string
   sha: string
@@ -83,6 +138,7 @@ export type Branch = {
   blockers: string[]
   notes: string[]
   safe: boolean
+  triage: Triage | null
 }
 
 export type GraphRow = {
@@ -116,6 +172,8 @@ export type Snapshot = {
   flutterflow: FlutterFlow | null
   sessionsTotal: number
   generatedAt: string
+  pulse: Pulse
+  ledger: Ledger
 }
 
 export type DiffView = {
@@ -132,6 +190,8 @@ export type View = {
   showGraph: boolean
   showMerged: boolean
   diff: DiffView | null
+  confirmDelete: string | null
+  showEpics: boolean
 }
 
 export type Lang = 'en' | 'pt'
@@ -145,6 +205,8 @@ declare module 'claude-code' {
       error: string | null
       lang: Lang
       summaries: Shaped<Record<string, Summary>>
+      explanations: Shaped<Record<string, Explanation>>
+      deleted: Deleted[]
     }
   }
 }

@@ -1,16 +1,30 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Branch, DiffView, GraphRow, HistoryItem, Lang, Session, Snapshot, Summary, View } from '../types'
+import type {
+  Branch,
+  Deleted,
+  DiffView,
+  Explanation,
+  GraphRow,
+  HistoryItem,
+  Lang,
+  Ledger,
+  Session,
+  Snapshot,
+  Summary,
+  Triage,
+  View,
+} from '../types'
 
 const PANE = 'my-merge-radar'
 const REFRESH_MS = 60_000
 
-const snapshot = atom({ plugin: 'my-merge-radar', key: 'snapshot' } as const, null, { shape: 'snap-2' })
+const snapshot = atom({ plugin: 'my-merge-radar', key: 'snapshot' } as const, null, { shape: 'snap-3' })
 const view = atom(
   { plugin: 'my-merge-radar', key: 'view' } as const,
-  { expanded: [], msgFor: null, showGraph: true, showMerged: false, diff: null } as View,
-  { shape: 'view-1' },
+  { expanded: [], msgFor: null, showGraph: true, showMerged: false, diff: null, confirmDelete: null, showEpics: false } as View,
+  { shape: 'view-2' },
 )
 const busy = atom({ plugin: 'my-merge-radar', key: 'busy' } as const, null)
 const error = atom({ plugin: 'my-merge-radar', key: 'error' } as const, null)
@@ -20,6 +34,12 @@ const summaries = atom(
   {} as Record<string, Summary>,
   { shape: 'sum-1' },
 )
+const explanations = atom(
+  { plugin: 'my-merge-radar', key: 'explanations' } as const,
+  {} as Record<string, Explanation>,
+  { shape: 'exp-1' },
+)
+const deletedAtom = atom({ plugin: 'my-merge-radar', key: 'deleted' } as const, [] as Deleted[])
 
 // Module variables start over at every reload, which is what the timer needs.
 let timer: Timer | null = null
@@ -129,6 +149,65 @@ const STRINGS = {
       '(sprint documents, commits, changed files, and the prompts of the Claude conversations that worked on it), ' +
       'write at most 4 short sentences in English: what the work is for, what looks done, and what looks left ' +
       'before it can be merged. Use only the material; when something is unclear, say so. No headings, no lists.',
+    explain: 'Explain commits',
+    explaining: 'Explaining…',
+    reexplain: 'Explain again',
+    explainFailed: 'Explaining failed: ',
+    headline: 'In one line:',
+    explainSystem:
+      'You explain to a developer what each commit of a work branch did. For each commit, write one short sentence ' +
+      'in English saying what changed and what for (the effect for users or for the code), without repeating its title. ' +
+      'Then a headline: one sentence saying what the whole branch is. Use only the material; when a commit is unclear, ' +
+      'say so. Answer only JSON: {"headline": "...", "commits": [{"short": "<hash>", "text": "..."}]}.',
+    verdict: {
+      merged: '🗑 Can go: already merged',
+      equivalent: '🗑 Can go: its changes are already in',
+      stale: '💤 Stalled: review and delete?',
+      keep: '🌱 Alive',
+    } as Record<Triage['verdict'], string>,
+    deleteLocal: 'Delete branch',
+    deleteRemote: 'Delete on the remote',
+    confirmLocal: (n: string) => `Confirm: delete local branch ${n}`,
+    confirmRemote: (n: string) => `Confirm: delete ${n} on the remote (affects everyone)`,
+    cancel: 'Cancel',
+    deleting: (n: string) => `Deleting ${n}…`,
+    deletedToast: (n: string, how: string) => `${n} deleted. To bring it back: ${how}`,
+    deleteFailed: 'Delete failed: ',
+    cleanup: (n: number) => `${n} branch(es) can go`,
+    recentlyDeleted: 'Deleted recently (to bring one back, run the command):',
+    pulseTitle: (n: number) => `Version pulse ${n}`,
+    pulseSince: (kind: string, label: string | null) =>
+      kind === 'pulse' ? `since ${label}` : kind === 'tag' ? `since tag ${label}` : 'since the start',
+    pulseProgress: (k: number, t: number) => `${k}/${t} epic(s) closed`,
+    pulseCommits: (n: number) => `${n} commit(s) on the base`,
+    pulseReady: 'Ready: generate the report',
+    pulseGenerate: (n: number) => `Generate version-pulse ${n}`,
+    pulseEarly: (n: number, k: number, t: number) => `Generate version-pulse ${n} early (${k}/${t})`,
+    pulseEpics: (open: boolean, n: number) => `${open ? '▾' : '▸'} Epics in this pulse (${n})`,
+    pulseNoEpics: 'No epic closed yet in this window. An epic is a branch that was open and then merged into the base.',
+    pulseBuilding: 'Gathering the pulse facts…',
+    pulseFilled: 'Pulse request put in the message box: review it and send.',
+    pulseFailed: 'Pulse failed: ',
+    how: { merge: 'merged', squash: 'squashed', 'merge-commit': 'merge commit' } as Record<string, string>,
+    pulseRequest: (n: number, dir: string, facts: string, marker: string, last: string | null) =>
+      [
+        `Write version pulse ${n} of this project: the report of what the last epics delivered.`,
+        `Facts gathered by the Merge Radar pane (epics, commits, changed files by kind, tests by type): ${facts}`,
+        `Read that file, then check the code, tests and docs it names before you state anything.`,
+        ``,
+        `1. Create ${dir}/pulse-${String(n).padStart(3, '0')}.html: one self-contained HTML page (inline CSS, no external`,
+        `   files), responsive, light and dark, written in the language of the project's interface. Put this exact tag in its <head>:`,
+        `   <meta name="version-pulse" content="${marker}">`,
+        `   Sections: summary of the pulse; each epic with its goal and what it delivered; screens that changed;`,
+        `   documentation that changed; use cases now supported, as a table with use case, epic, covered by tests`,
+        `   (yes / partial / no), test types (unit, integration, system/E2E, smoke…) and the test files; gaps and risks.`,
+        `2. Update ${dir}/manual.html, the cumulative user manual (create it if missing): add or adjust the sections`,
+        `   for the use cases of this pulse, keep what earlier pulses wrote, and mark what changed in pulse ${n}.`,
+        `3. Update ${dir}/index.html: the list of pulses${last ? ` (the previous one is ${last})` : ''} and a link to the manual.`,
+        ``,
+        `Do not invent coverage: when no test exercises a use case, say "no"; when unsure, say what you could not check.`,
+        `Do not change VERSION, CHANGELOG or tags. Follow the project's rules for commits.`,
+      ].join('\n'),
   },
   pt: {
     title: 'Radar de merge',
@@ -232,6 +311,66 @@ const STRINGS = {
       'escreva no máximo 4 frases curtas em português do Brasil: para que serve o trabalho, o que parece pronto e o que ' +
       'parece faltar antes do merge. Mantenha os termos técnicos em inglês (branch, merge, commit, bottom sheet). ' +
       'Use só o material; quando algo não estiver claro, diga. Sem títulos, sem listas.',
+    explain: 'Explicar commits',
+    explaining: 'Explicando…',
+    reexplain: 'Explicar de novo',
+    explainFailed: 'A explicação falhou: ',
+    headline: 'Em uma linha:',
+    explainSystem:
+      'Você explica a um desenvolvedor o que cada commit de uma branch de trabalho fez. Para cada commit, escreva uma ' +
+      'frase curta em português do Brasil dizendo o que mudou e para quê (o efeito para quem usa ou para o código), ' +
+      'sem repetir o título. Mantenha termos técnicos em inglês (branch, merge, commit). Depois, um headline: uma frase ' +
+      'dizendo o que é a branch inteira. Use só o material; quando um commit não estiver claro, diga. Responda só JSON: ' +
+      '{"headline": "...", "commits": [{"short": "<hash>", "text": "..."}]}.',
+    verdict: {
+      merged: '🗑 Pode apagar: já integrada',
+      equivalent: '🗑 Pode apagar: as mudanças já estão na base',
+      stale: '💤 Parada: revise e apague?',
+      keep: '🌱 Viva',
+    } as Record<Triage['verdict'], string>,
+    deleteLocal: 'Apagar branch',
+    deleteRemote: 'Apagar no remoto',
+    confirmLocal: (n: string) => `Confirmar: apagar a branch local ${n}`,
+    confirmRemote: (n: string) => `Confirmar: apagar ${n} no remoto (afeta todo mundo)`,
+    cancel: 'Cancelar',
+    deleting: (n: string) => `Apagando ${n}…`,
+    deletedToast: (n: string, how: string) => `${n} apagada. Para recuperar: ${how}`,
+    deleteFailed: 'Não consegui apagar: ',
+    cleanup: (n: number) => `${n} branch(es) podem ser apagadas`,
+    recentlyDeleted: 'Apagadas há pouco (para recuperar, rode o comando):',
+    pulseTitle: (n: number) => `Version pulse ${n}`,
+    pulseSince: (kind: string, label: string | null) =>
+      kind === 'pulse' ? `desde ${label}` : kind === 'tag' ? `desde a tag ${label}` : 'desde o início',
+    pulseProgress: (k: number, t: number) => `${k}/${t} epic(s) fechada(s)`,
+    pulseCommits: (n: number) => `${n} commit(s) na base`,
+    pulseReady: 'Pronto: gere o relatório',
+    pulseGenerate: (n: number) => `Gerar version-pulse ${n}`,
+    pulseEarly: (n: number, k: number, t: number) => `Antecipar version-pulse ${n} (${k}/${t})`,
+    pulseEpics: (open: boolean, n: number) => `${open ? '▾' : '▸'} Epics deste pulso (${n})`,
+    pulseNoEpics: 'Nenhuma epic fechada nesta janela ainda. Epic é uma branch que esteve aberta e depois entrou na base.',
+    pulseBuilding: 'Reunindo os fatos do pulso…',
+    pulseFilled: 'Pedido do pulso colocado na caixa de mensagem: revise e envie.',
+    pulseFailed: 'O pulso falhou: ',
+    how: { merge: 'merge', squash: 'squash', 'merge-commit': 'merge commit' } as Record<string, string>,
+    pulseRequest: (n: number, dir: string, facts: string, marker: string, last: string | null) =>
+      [
+        `Escreva o version pulse ${n} deste projeto: o relatório do que as últimas epics entregaram.`,
+        `Fatos reunidos pelo painel Radar de merge (epics, commits, arquivos por tipo, testes por tipo): ${facts}`,
+        `Leia esse arquivo e confira no código, nos testes e nos docs o que ele cita antes de afirmar qualquer coisa.`,
+        ``,
+        `1. Crie ${dir}/pulse-${String(n).padStart(3, '0')}.html: uma página HTML autocontida (CSS inline, sem arquivos`,
+        `   externos), responsiva, tema claro e escuro, em pt-BR. Ponha exatamente esta tag no <head>:`,
+        `   <meta name="version-pulse" content="${marker}">`,
+        `   Seções: resumo do pulso; cada epic com objetivo e o que entregou; telas que mudaram; documentação que`,
+        `   mudou; casos de uso suportados, numa tabela com caso de uso, epic, coberto por testes (sim / parcial / não),`,
+        `   tipos de teste (unidade, integração, sistema/E2E, smoke…) e arquivos de teste; lacunas e riscos.`,
+        `2. Atualize ${dir}/manual.html, o manual de uso acumulado (crie se não existir): acrescente ou ajuste as`,
+        `   seções dos casos de uso deste pulso, preserve o que os pulsos anteriores escreveram e marque o que mudou no pulso ${n}.`,
+        `3. Atualize ${dir}/index.html: a lista de pulsos${last ? ` (o anterior é ${last})` : ''} e o link para o manual.`,
+        ``,
+        `Não invente cobertura: se nenhum teste exercita um caso de uso, diga "não"; na dúvida, diga o que não conseguiu conferir.`,
+        `Não altere VERSION, CHANGELOG nem tags. Siga as regras do projeto para commits.`,
+      ].join('\n'),
   },
 }
 
@@ -255,12 +394,32 @@ function collector($: EngineInterface): string {
   return `${$.plugin.root}/scripts/collect.py`
 }
 
-async function runCollector($: EngineInterface, args: string[], timeoutMs: number): Promise<unknown> {
-  const ran = await $.process.run(['python3', '-I', collector($), ...args], { timeoutMs })
+async function runCollector($: EngineInterface, args: string[], timeoutMs: number, stdin?: string): Promise<unknown> {
+  const ran = await $.process.run(
+    ['python3', '-I', collector($), ...args],
+    stdin === undefined ? { timeoutMs } : { timeoutMs, stdin },
+  )
   if (ran.exitCode !== 0) {
     throw new Error((ran.stderr || ran.stdout || 'collector failed').trim().split('\n').slice(-1)[0])
   }
   return JSON.parse(ran.stdout)
+}
+
+// The main checkout's folder: the store keys of a repository, the same from any of its worktrees.
+async function mainRoot($: EngineInterface): Promise<string> {
+  const cwd = await $.session.root()
+  const ran = await $.process.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd })
+  const common = ran.exitCode === 0 ? ran.stdout.trim() : ''
+  return common.endsWith('/.git') ? common.slice(0, -5) : common || cwd
+}
+
+const ledgerKey = (root: string) => `ledger:${root}`
+const explainKey = (root: string) => `explanations:${root}`
+const deletedKey = (root: string) => `deleted:${root}`
+
+async function readLedger($: EngineInterface, root: string): Promise<{ value: Ledger | null; version: number }> {
+  const held = await $.store.get(ledgerKey(root), { isVersioned: true })
+  return { value: (held.value as Ledger | undefined) ?? null, version: held.version }
 }
 
 async function refresh($: EngineInterface, ffTtl = 300): Promise<void> {
@@ -272,14 +431,19 @@ async function refresh($: EngineInterface, ffTtl = 300): Promise<void> {
   try {
     const cwd = await $.session.root()
     const self = await $.session.id()
+    const root = await mainRoot($)
+    const ledger = await readLedger($, root)
     const data = (await runCollector(
       $,
-      ['snapshot', cwd, '--self', self, '--ff-ttl', String(ffTtl), '--lang', lang],
+      ['snapshot', cwd, '--self', self, '--ff-ttl', String(ffTtl), '--lang', lang, '--ledger'],
       120_000,
+      JSON.stringify(ledger.value),
     )) as Snapshot | { ok: false; error: string }
     if (!data.ok) {
       await update($, error, () => data.error)
     } else {
+      // Another session that wrote first saw the same repository: its ledger is as good as ours.
+      await $.store.set(ledgerKey(root), data.ledger, { ifVersion: ledger.version })
       await update($, snapshot, () => data)
       await update($, error, () => null)
     }
@@ -291,7 +455,16 @@ async function refresh($: EngineInterface, ffTtl = 300): Promise<void> {
   }
 }
 
+async function loadKept($: EngineInterface): Promise<void> {
+  const root = await mainRoot($)
+  const kept = (await $.store.get(explainKey(root))) as Record<string, Explanation> | undefined
+  if (kept) await update($, explanations, m => ({ ...kept, ...m }))
+  const gone = (await $.store.get(deletedKey(root))) as Deleted[] | undefined
+  if (gone) await update($, deletedAtom, () => gone)
+}
+
 async function openPane($: EngineInterface): Promise<void> {
+  void loadKept($)
   const lang = await read($, langAtom)
   await $.ui.open({ id: PANE, title: STRINGS[lang].title })
   if (!timer) timer = $.clock.every(REFRESH_MS, () => void refresh($))
@@ -347,6 +520,150 @@ async function summarize($: EngineInterface, b: Branch): Promise<void> {
   } catch (err) {
     await set({ pending: false, failed: String((err as Error)?.message ?? err) })
   }
+}
+
+type ExplainReply = { headline?: string; commits?: { short?: string; text?: string }[] }
+
+function parseExplain(text: string): ExplainReply | null {
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}')
+  if (start < 0 || end <= start) return null
+  try {
+    return JSON.parse(text.slice(start, end + 1)) as ExplainReply
+  } catch {
+    return null
+  }
+}
+
+const EXPLAIN_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['headline', 'commits'],
+  properties: {
+    headline: { type: 'string' },
+    commits: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['short', 'text'],
+        properties: { short: { type: 'string' }, text: { type: 'string' } },
+      },
+    },
+  },
+}
+
+async function explain($: EngineInterface, b: Branch): Promise<void> {
+  const lang = await read($, langAtom)
+  const s = STRINGS[lang]
+  const set = (x: Partial<Explanation>) =>
+    update($, explanations, m => ({
+      ...m,
+      [b.name]: { sha: b.sha, headline: '', commits: {}, pending: false, failed: null, ...m[b.name], ...x },
+    }))
+  await set({ pending: true, failed: null })
+  await update($, view, x => (x.expanded.includes(b.name) ? x : { ...x, expanded: [...x.expanded, b.name] }))
+  try {
+    const cwd = await $.session.root()
+    const data = (await runCollector($, ['commits', cwd, b.name, '--lang', lang], 60_000)) as
+      | { ok: true; context: string; shorts: string[] }
+      | { ok: false; error: string }
+    if (!data.ok) throw new Error(data.error)
+    const r = await $.model.complete({
+      model: 'haiku',
+      system: s.explainSystem,
+      prompt: data.context,
+      schema: EXPLAIN_SCHEMA,
+      maxTokens: 3000,
+      timeoutMs: 90_000,
+    })
+    if (!r.isAnswered) throw new Error(r.reason)
+    const parsed = parseExplain(r.text)
+    if (!parsed) throw new Error('no JSON in the answer')
+    const commits: Record<string, string> = {}
+    for (const c of parsed.commits ?? []) {
+      const key = data.shorts.find(x => c.short && (x.startsWith(c.short) || c.short.startsWith(x)))
+      if (key && c.text) commits[key] = c.text.trim()
+    }
+    await set({ sha: b.sha, headline: (parsed.headline ?? '').trim(), commits, pending: false, failed: null })
+    const root = await mainRoot($)
+    const all = await read($, explanations)
+    const keep = Object.fromEntries(
+      Object.entries(all)
+        .filter(([, x]) => !x.pending && !x.failed && x.headline)
+        .slice(-80),
+    )
+    await $.store.set(explainKey(root), keep)
+  } catch (err) {
+    await set({ pending: false, failed: String((err as Error)?.message ?? err) })
+  }
+}
+
+async function deleteBranch($: EngineInterface, b: Branch): Promise<void> {
+  const lang = await read($, langAtom)
+  const s = STRINGS[lang]
+  await update($, view, x => ({ ...x, confirmDelete: null }))
+  await update($, busy, () => s.deleting(b.name))
+  try {
+    const root = await mainRoot($)
+    const sha = (await $.process.run(['git', 'rev-parse', b.name], { cwd: root })).stdout.trim()
+    let argv: string[]
+    let restore: string
+    if (b.isRemote) {
+      const slash = b.name.indexOf('/')
+      const remote = b.name.slice(0, slash)
+      const short = b.name.slice(slash + 1)
+      argv = ['git', 'push', remote, '--delete', short]
+      restore = `git push ${remote} ${sha}:refs/heads/${short}`
+    } else {
+      // -d refuses an unmerged branch; a squashed or stalled one needs -D, which the person confirmed.
+      argv = ['git', 'branch', b.triage?.verdict === 'merged' ? '-d' : '-D', b.name]
+      restore = `git branch ${b.name} ${sha}`
+    }
+    const ran = await $.process.run(argv, { cwd: root, timeoutMs: 60_000 })
+    if (ran.exitCode !== 0) throw new Error((ran.stderr || ran.stdout).trim().split('\n').slice(-1)[0])
+    const entry: Deleted = { name: b.name, sha, remote: b.isRemote, at: new Date().toISOString() }
+    await update($, deletedAtom, list => [entry, ...list].slice(0, 20))
+    await $.store.set(deletedKey(root), await read($, deletedAtom))
+    $.ui.toast(s.deletedToast(b.name, restore))
+  } catch (err) {
+    $.ui.toast(`${s.deleteFailed}${String((err as Error)?.message ?? err)}`)
+  } finally {
+    await update($, busy, () => null)
+    void refresh($, 3600)
+  }
+}
+
+async function generatePulse($: EngineInterface): Promise<void> {
+  const lang = await read($, langAtom)
+  const s = STRINGS[lang]
+  await update($, busy, () => s.pulseBuilding)
+  try {
+    const cwd = await $.session.root()
+    const root = await mainRoot($)
+    const ledger = await readLedger($, root)
+    const data = (await runCollector(
+      $,
+      ['pulse', cwd, '--lang', lang, '--ledger'],
+      120_000,
+      JSON.stringify(ledger.value),
+    )) as
+      | { ok: true; path: string; number: number; marker: string; dir: string; lastFile: string | null }
+      | { ok: false; error: string }
+    if (!data.ok) throw new Error(data.error)
+    const res = await $.prompt.fill({ text: s.pulseRequest(data.number, data.dir, data.path, data.marker, data.lastFile) })
+    $.ui.toast(res.isFilled ? s.pulseFilled : s.mergeNotFilled)
+  } catch (err) {
+    $.ui.toast(`${s.pulseFailed}${String((err as Error)?.message ?? err)}`)
+  } finally {
+    await update($, busy, () => null)
+  }
+}
+
+function restoreCommand(d: Deleted): string {
+  if (!d.remote) return `git branch ${d.name} ${d.sha}`
+  const [remote, ...rest] = d.name.split('/')
+  return `git push ${remote} ${d.sha}:refs/heads/${rest.join('/')}`
 }
 
 function historyState(item: HistoryItem, s: Strings): string {
@@ -454,6 +771,8 @@ export const register: Register = (on, options) => {
     const working = await read($, busy)
     const problem = await read($, error)
     const sums = await read($, summaries)
+    const exps = await read($, explanations)
+    const gone = await read($, deletedAtom)
 
     const toolbar = (
       <Box flexDirection="row" gap={1} flexWrap="wrap" alignItems="center">
@@ -525,6 +844,10 @@ export const register: Register = (on, options) => {
           </Text>
         )}
         <Text dimColor>{s.counts(snap.branches.length, snap.merged.length, snap.sessionsTotal)}</Text>
+        {(() => {
+          const n = [...snap.branches, ...snap.merged].filter(b => b.triage && b.triage.verdict !== 'keep').length
+          return n > 0 ? <Text color="warning">🧹 {s.cleanup(n)}</Text> : null
+        })()}
         {snap.base.sessions.length > 0 && (
           <Text dimColor>
             {s.baseSessions(base)}{' '}
@@ -533,6 +856,94 @@ export const register: Register = (on, options) => {
         )}
       </Box>
     )
+
+    const p = snap.pulse
+    const pulse = p && (
+      <Box flexDirection="column" borderStyle="round" borderColor={p.ready ? 'success' : 'subtle'} paddingX={1}>
+        <Text>
+          🫀 <Text bold>{s.pulseTitle(p.number)}</Text>
+          <Text dimColor>
+            {' '}
+            · {s.pulseSince(p.since.kind, p.since.label)} · {s.pulseCommits(p.commits)}
+          </Text>
+        </Text>
+        <Text>
+          <Text color={p.ready ? 'success' : undefined}>
+            {'●'.repeat(Math.min(p.epics.length, p.threshold))}
+            {'○'.repeat(Math.max(0, p.threshold - p.epics.length))}
+          </Text>{' '}
+          {s.pulseProgress(p.epics.length, p.threshold)}
+          {p.ready ? <Text color="success"> · {s.pulseReady}</Text> : null}
+        </Text>
+        <Button
+          key="pulse-epics"
+          plain
+          label={s.pulseEpics(v.showEpics, p.epics.length)}
+          onPress={() => update($, view, x => ({ ...x, showEpics: !x.showEpics }))}
+        />
+        {v.showEpics && p.epics.length === 0 && <Text dimColor>{s.pulseNoEpics}</Text>}
+        {v.showEpics &&
+          p.epics.map((ep, i) => (
+            <Text key={`ep-${i}-${ep.name}`}>
+              • <Text bold>{ep.name}</Text>
+              <Text dimColor>
+                {' '}
+                · {s.how[ep.how] ?? ep.how}
+                {ep.when ? ` · ${ep.when}` : ''}
+              </Text>
+              {ep.title || ep.goal ? ` — 🎯 ${[ep.title, ep.goal].filter(Boolean).join(': ')}` : ''}
+            </Text>
+          ))}
+        <Box flexDirection="row" gap={1} flexWrap="wrap">
+          <Button
+            key="pulse-go"
+            label={p.ready ? s.pulseGenerate(p.number) : s.pulseEarly(p.number, p.epics.length, p.threshold)}
+            variant={p.ready ? 'primary' : undefined}
+            onPress={() => {
+              // Do not wait: gathering the facts can take longer than the 10 s a ui.press gets.
+              void generatePulse($)
+            }}
+          />
+        </Box>
+      </Box>
+    )
+
+    const verdictColor = (t: Triage) =>
+      t.verdict === 'keep' ? 'success' : t.verdict === 'stale' ? 'warning' : 'subtle'
+
+    const deleteControls = (b: Branch) => {
+      const t = b.triage
+      if (!t || t.verdict === 'keep') return null
+      if (!t.canDelete) return t.deleteBlock ? <Text dimColor>⚠ {t.deleteBlock}</Text> : null
+      const confirming = v.confirmDelete === b.name
+      return (
+        <Box flexDirection="row" gap={1} flexWrap="wrap">
+          {confirming ? (
+            [
+              <Button
+                key={`del-yes-${b.name}`}
+                variant="primary"
+                label={b.isRemote ? s.confirmRemote(b.name) : s.confirmLocal(b.name)}
+                onPress={() => {
+                  void deleteBranch($, b)
+                }}
+              />,
+              <Button
+                key={`del-no-${b.name}`}
+                label={s.cancel}
+                onPress={() => update($, view, x => ({ ...x, confirmDelete: null }))}
+              />,
+            ]
+          ) : (
+            <Button
+              key={`del-${b.name}`}
+              label={b.isRemote ? s.deleteRemote : s.deleteLocal}
+              onPress={() => update($, view, x => ({ ...x, confirmDelete: b.name }))}
+            />
+          )}
+        </Box>
+      )
+    }
 
     const rows = snap.graph.rows.slice(0, 60)
     const graph = v.showGraph && rows.length > 0 && (
@@ -558,6 +969,7 @@ export const register: Register = (on, options) => {
       const sp = b.sprint
       const how = sp?.matchedBy ? (s.matchedBy[sp.matchedBy] ?? sp.matchedBy) : null
       const sum = sums[b.name]
+      const exp = exps[b.name]
       const known = new Set(b.history.map(item => item.sessionId))
       const unlisted = b.sessions.filter(x => !known.has(x.sessionId))
       const areas = b.areas
@@ -575,6 +987,26 @@ export const register: Register = (on, options) => {
             <Text color={b.behind ? 'warning' : 'subtle'}> ↓{b.behind}</Text>
             <Text dimColor>{s.lastCommit(b.when)}</Text>
           </Text>
+          {b.triage && (
+            <Text>
+              <Text bold color={verdictColor(b.triage)}>
+                {s.verdict[b.triage.verdict]}
+              </Text>
+              <Text dimColor> · {b.triage.reasons.join(' · ')}</Text>
+            </Text>
+          )}
+          {exp?.headline && (
+            <Text>
+              <Text bold>{s.headline}</Text> {exp.headline}
+              <Text dimColor>{exp.sha !== b.sha ? s.summaryStale : ''}</Text>
+            </Text>
+          )}
+          {exp?.failed && !exp.pending && (
+            <Text color="error">
+              {s.explainFailed}
+              {exp.failed}
+            </Text>
+          )}
           {sp && (sp.title || sp.goal) && (
             <Text>
               🎯 <Text bold>{sp.title ?? ''}</Text>
@@ -686,6 +1118,14 @@ export const register: Register = (on, options) => {
           )}
           <Box flexDirection="row" gap={1} flexWrap="wrap">
             <Button
+              key={`exp-${b.name}`}
+              label={exp?.pending ? s.explaining : exp?.headline ? s.reexplain : s.explain}
+              onPress={() => {
+                // Do not wait: the model call takes longer than the 10 s a ui.press gets.
+                if (!exp?.pending) void explain($, b)
+              }}
+            />
+            <Button
               key={`sum-${b.name}`}
               label={sum?.pending ? s.summarizing : sum?.text ? s.resummarize : s.summarize}
               onPress={() => {
@@ -729,6 +1169,7 @@ export const register: Register = (on, options) => {
               />
             )}
           </Box>
+          {deleteControls(b)}
           {v.msgFor === b.name && others.length > 0 && (
             <Input
               key={`input-${b.name}`}
@@ -757,12 +1198,15 @@ export const register: Register = (on, options) => {
           {isOpen && (
             <Box flexDirection="column">
               {b.commits.map(c => (
-                <Text key={`c-${b.name}-${c.short}`} wrap="truncate-end">
-                  <Text mono dimColor>
-                    {c.short}
-                  </Text>{' '}
-                  {c.subject} <Text dimColor>· {c.when}</Text>
-                </Text>
+                <Box key={`c-${b.name}-${c.short}`} flexDirection="column">
+                  <Text wrap="truncate-end">
+                    <Text mono dimColor>
+                      {c.short}
+                    </Text>{' '}
+                    {c.subject} <Text dimColor>· {c.when}</Text>
+                  </Text>
+                  {exp?.commits[c.short] && <Text dimColor>{`   ↳ ${exp.commits[c.short]}`}</Text>}
+                </Box>
               ))}
               {b.ahead > b.commits.length && <Text dimColor>{s.more(b.ahead - b.commits.length)}</Text>}
             </Box>
@@ -777,6 +1221,7 @@ export const register: Register = (on, options) => {
         {toolbar}
         {problem && <Text color="error">{problem}</Text>}
         {header}
+        {pulse}
         {graph}
         {snap.branches.length === 0 && <Text dimColor>{s.noneOpen(base)}</Text>}
         {snap.branches.map(card)}
@@ -790,13 +1235,26 @@ export const register: Register = (on, options) => {
             />
             {v.showMerged &&
               merged.map(b => (
-                <Text key={`m-${b.name}`} dimColor>
-                  ✓ {b.name} · {b.when}
-                  {b.behind ? s.behindShort(b.behind) : ''}
-                  {b.worktree ? s.worktreeLeft : ''}
-                  {b.sessions.length ? s.stillOpen(b.sessions.map(x => x.name).join(', ')) : ''}
-                </Text>
+                <Box key={`m-${b.name}`} flexDirection="column">
+                  <Text dimColor>
+                    ✓ {b.name} · {b.when}
+                    {b.behind ? s.behindShort(b.behind) : ''}
+                    {b.worktree ? s.worktreeLeft : ''}
+                    {b.sessions.length ? s.stillOpen(b.sessions.map(x => x.name).join(', ')) : ''}
+                  </Text>
+                  {deleteControls(b)}
+                </Box>
               ))}
+          </Box>
+        )}
+        {gone.length > 0 && (
+          <Box flexDirection="column">
+            <Text dimColor>{s.recentlyDeleted}</Text>
+            {gone.slice(0, 5).map(d => (
+              <Text key={`gone-${d.name}-${d.at}`} dimColor mono wrap="truncate-end">
+                {restoreCommand(d)}
+              </Text>
+            ))}
           </Box>
         )}
       </Box>

@@ -43,6 +43,7 @@ const SNAP: Snapshot = {
       history: [{ sessionId: 'old-id', title: 'Checkout sheet', prompts: ['Build the checkout sheet with the new totals'], first: null, last: null, lastAgo: '2 day(s) ago', lines: 40, name: null, status: 'closed', isSelf: false }],
       historyMore: 1,
       blockers: [], notes: [], safe: true,
+      triage: { verdict: 'keep', reasons: ['Last commit 0 day(s) ago'], days: 0, canDelete: false, deleteBlock: null },
     },
     {
       name: 'work/em-curso', sha: 'bbb2222', date: '2026-12-07', when: '1 day ago', upstream: '', track: '',
@@ -53,6 +54,15 @@ const SNAP: Snapshot = {
       description: 'Try the new cache', areas: null, history: [], historyMore: 0,
       blockers: ['Merge conflict expected with main in 1 file(s)', 'Open Claude conversation: outra (busy)'],
       notes: ['4 commit(s) behind main: merging brings main along'], safe: false,
+      triage: { verdict: 'keep', reasons: ['Open conversation on it'], days: 1, canDelete: false, deleteBlock: 'Open conversation on it' },
+    },
+    {
+      name: 'origin/old/wizard', sha: 'ccc3333', date: '2026-10-01', when: '9 weeks ago', upstream: '', track: '',
+      ahead: 1, behind: 600, merged: false, isRemote: true, worktree: null, harness: null,
+      commits: [{ short: 'ccc3333', subject: 'Set up analytics', when: '9 weeks ago', author: 'bot' }],
+      conflicts: [], dirty: [], sessions: [], sprint: null, description: null, areas: null, history: [], historyMore: 0,
+      blockers: [], notes: ['Only on the remote (no local branch)'], safe: true,
+      triage: { verdict: 'stale', reasons: ['No commit for 63 day(s), no open conversation and nothing uncommitted: looks abandoned'], days: 63, canDelete: true, deleteBlock: null },
     },
   ],
   merged: [],
@@ -67,10 +77,25 @@ const SNAP: Snapshot = {
   flutterflow: { available: true, active: 'main', open: [{ name: 'main', id: 'x', active: true, closed: false }], closedCount: 3, error: null, fetchedAt: '10:00', head: 'H' },
   sessionsTotal: 2,
   generatedAt: '10:00:00',
+  pulse: {
+    number: 3,
+    since: { kind: 'pulse', label: 'version-pulse/pulse-002.html', sha: 'abc123456' },
+    sinceFull: 'abc1234567890',
+    epics: [
+      { name: 'feat/checkout', how: 'merge', closedAt: '2026-12-01T10:00:00Z', when: '8 day(s) ago', title: 'S1', goal: 'Checkout sheet', tip: 't1', fork: 'f1' },
+      { name: 'feat/cache', how: 'squash', closedAt: '2026-12-02T10:00:00Z', when: '7 day(s) ago', title: null, goal: null, tip: 't2', fork: 'f2' },
+    ],
+    threshold: 5,
+    ready: false,
+    dir: 'version-pulse',
+    lastFile: 'version-pulse/pulse-002.html',
+    commits: 12,
+  },
+  ledger: { open: {}, closed: [] },
 }
 
 const seed = (lang: 'en' | 'pt') => (_: unknown, e: { key: string }, next: (e: never) => unknown) => {
-  if (e.key === 'snapshot') return { value: { value: { shape: 'snap-2', value: SNAP }, version: 1 } }
+  if (e.key === 'snapshot') return { value: { value: { shape: 'snap-3', value: SNAP }, version: 1 } }
   if (e.key === 'lang') return { value: { value: lang, version: 1 } }
   return next(e as never)
 }
@@ -135,5 +160,102 @@ test('the summary button asks the model with what the collector gathered', async
   expect(found).toBeTruthy()
   expect(asked).toContain('Branch: work/em-curso')
   expect(asked).toContain('haiku')
+  await ui.unmount()
+})
+
+const ran = (stdout: unknown, exitCode = 0) =>
+  ({ value: { exitCode, stdout: typeof stdout === 'string' ? stdout : JSON.stringify(stdout), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }) as never
+
+async function until<T>(probe: () => Promise<T | null | undefined>): Promise<T | null> {
+  for (let i = 0; i < 400; i += 1) {
+    const found = await probe()
+    if (found) return found
+    await Promise.resolve()
+  }
+  return null
+}
+
+test('the pulse section counts the epics and offers to generate it early', async ($, on) => {
+  on('state.get', seed('en') as never)
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  expect(await ui.find({ type: 'Text', text: /Version pulse 3/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /2\/5 epic/ })).toBeTruthy()
+  expect((await ui.find({ key: 'pulse-go' }))?.props.label).toBe('Generate version-pulse 3 early (2/5)')
+  await ui.press({ key: 'pulse-epics' })
+  expect(await until(() => ui.find({ type: 'Text', text: /feat\/checkout/ }))).toBeTruthy()
+  await ui.unmount()
+})
+
+test('generating the pulse fills the message box with the facts file and the marker', async ($, on) => {
+  on('state.get', seed('pt') as never)
+  on('session.root', () => ({ value: '/repo' }) as never)
+  on('store.get', () => ({ value: null, version: 0 }) as never)
+  on('process.run', async (_$, e) => {
+    if (e.argv[0] === 'git') return ran('/repo/.git\n')
+    expect(e.argv).toContain('pulse')
+    return ran({ ok: true, path: '/tmp/facts-3.md', number: 3, marker: 'n=3;base=deadbeef;at=X', dir: 'version-pulse', lastFile: 'version-pulse/pulse-002.html' })
+  })
+  let filled = ''
+  const toasts: string[] = []
+  on('ui.toast', (_$, e) => {
+    toasts.push(String(e.text))
+    return { value: undefined } as never
+  })
+  on('prompt.fill', async (_$, e) => {
+    filled = e.text
+    return { isFilled: true } as never
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  await ui.press({ key: 'pulse-go' })
+  expect(await until(async () => filled || toasts[0] || null)).toBeTruthy()
+  expect(toasts.join(' | ')).toBe('Pedido do pulso colocado na caixa de mensagem: revise e envie.')
+  expect(filled).toContain('/tmp/facts-3.md')
+  expect(filled).toContain('<meta name="version-pulse" content="n=3;base=deadbeef;at=X">')
+  expect(filled).toContain('version-pulse/pulse-003.html')
+  expect(filled).toContain('manual.html')
+  await ui.unmount()
+})
+
+test('a stalled remote branch is deleted only after the confirmation', async ($, on) => {
+  on('state.get', seed('en') as never)
+  on('session.root', () => ({ value: '/repo' }) as never)
+  on('store.get', () => ({ value: null, version: 0 }) as never)
+  const calls: string[] = []
+  on('process.run', async (_$, e) => {
+    calls.push(e.argv.join(' '))
+    if (e.argv[1] === 'rev-parse' && e.argv[2] === 'origin/old/wizard') return ran('ccc3333full\n')
+    if (e.argv[0] === 'git' && e.argv[1] === 'rev-parse') return ran('/repo/.git\n')
+    if (e.argv[0] === 'git') return ran('')
+    return ran({ ok: false, error: 'not in this test' })
+  })
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  expect(await ui.find({ type: 'Text', text: /Stalled/ })).toBeTruthy()
+  expect((await ui.find({ key: 'del-work/pronta' })) ?? null).toBe(null)
+  await ui.press({ key: 'del-origin/old/wizard' })
+  expect(calls.some(c => c.includes('push'))).toBe(false)
+  const confirm = await until(() => ui.find({ key: 'del-yes-origin/old/wizard' }))
+  expect(confirm?.props.label).toContain('on the remote')
+  await ui.press({ key: 'del-yes-origin/old/wizard' })
+  expect(await until(async () => calls.find(c => c.startsWith('git push')) ?? null)).toBe('git push origin --delete old/wizard')
+  await ui.unmount()
+})
+
+test('explaining the commits shows a headline and one line per commit', async ($, on) => {
+  on('state.get', seed('en') as never)
+  on('session.root', () => ({ value: '/repo' }) as never)
+  on('store.get', () => ({ value: null, version: 0 }) as never)
+  on('store.set', () => ({ value: undefined }) as never)
+  on('process.run', async (_$, e) => {
+    if (e.argv[0] === 'git') return ran('/repo/.git\n')
+    expect(e.argv).toContain('commits')
+    return ran({ ok: true, branch: 'work/pronta', shorts: ['aaa1111'], context: 'Branch: work/pronta' })
+  })
+  on('model.complete', async () =>
+    ({ value: { isAnswered: true, text: JSON.stringify({ headline: 'A new checkout sheet.', commits: [{ short: 'aaa1111', text: 'Adds the sheet with totals.' }] }), usage: { input_tokens: 1, output_tokens: 1 } } }) as never,
+  )
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  await ui.press({ key: 'exp-work/pronta' })
+  expect(await until(() => ui.find({ type: 'Text', text: /A new checkout sheet/ }))).toBeTruthy()
+  expect(await until(() => ui.find({ type: 'Text', text: /↳ Adds the sheet with totals/ }))).toBeTruthy()
   await ui.unmount()
 })
