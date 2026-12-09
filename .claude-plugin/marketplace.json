@@ -1,0 +1,6 @@
+{
+  "name": "my-merge-radar",
+  "owner": { "name": "rogeraleite" },
+  "description": "My Merge Radar, a Claude Code pane for following a repository's branches and merging them safely.",
+  "plugins": [{ "name": "my-merge-radar", "source": "./" }]
+}
