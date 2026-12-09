@@ -14,6 +14,8 @@ export type Commit = { short: string; subject: string; when: string; author: str
 export type Sprint = {
   path: string
   matchedBy: string | null
+  title: string | null
+  goal: string | null
   etapa: string
   deploy: string
   a3: string | null
@@ -28,6 +30,32 @@ export type Harness = {
   scope: string[]
   worktree: string | null
   createdAt: string | null
+}
+
+export type HistoryItem = {
+  sessionId: string
+  title: string | null
+  prompts: string[]
+  first: string | null
+  last: string | null
+  lastAgo: string
+  lines: number
+  name: string | null
+  status: string
+  isSelf: boolean
+}
+
+export type Areas = {
+  files: number
+  folders: { path: string; files: number }[]
+  more: number
+}
+
+export type Summary = {
+  sha: string
+  text: string
+  pending: boolean
+  failed: string | null
 }
 
 export type Branch = {
@@ -48,6 +76,10 @@ export type Branch = {
   dirty: string[]
   sessions: Session[]
   sprint: Sprint | null
+  description: string | null
+  areas: Areas | null
+  history: HistoryItem[]
+  historyMore: number
   blockers: string[]
   notes: string[]
   safe: boolean
@@ -112,6 +144,7 @@ declare module 'claude-code' {
       busy: string | null
       error: string | null
       lang: Lang
+      summaries: Shaped<Record<string, Summary>>
     }
   }
 }

@@ -27,7 +27,12 @@ Requirements: Git and Python 3 on the `PATH`. The FlutterFlow CLI is optional (s
 ## What the pane shows
 
 - A commit graph of `main` and the open branches, with fork and merge lines.
-- For each open branch:
+- For each open branch, first what it is about:
+  - the sprint's title and goal, when the project keeps a sprint `status.md` (the goal comes from its `## Goal` / `## Objective` / `## Objetivo` section, or the `plan.md` next to it), and the branch description set with `git branch --edit-description`;
+  - the Claude conversations that worked on the branch, open or closed, with their titles, when they were last on it, and the first thing asked there. They come from the transcripts Claude Code keeps in `~/.claude/projects`, read locally;
+  - the folders the branch changes, the busiest first;
+  - a **Summarize with Claude** button that writes a short summary of what the work is for, what looks done and what looks left.
+- Then where it stands:
   - commits ahead of and behind `main`, and the list of commits;
   - its worktree, if it has one, and any uncommitted files there;
   - the Claude conversations open on that branch or its worktree, busy or idle;
@@ -51,6 +56,7 @@ A branch is green only when none of these is true:
 
 ## Buttons
 
+- **Summarize with Claude**: gathers the branch's sprint documents, commits, changed files and conversation prompts, and asks Claude Haiku for a summary of at most 4 sentences. It runs only when you press it, through your Claude Code session's own account, and counts toward the session's cost.
 - **Commits**: the commits the branch has and `main` does not.
 - **View diff**: the branch's diff against `main` (up to about 90 KB).
 - **Ask Claude to merge**: writes a merge request, with the current blockers, into your message box. Nothing is sent until you press Enter.
@@ -97,6 +103,8 @@ The state dir comes from an environment variable whose name ends in `_HARNESS_ST
 ## What it changes
 
 The collector (`scripts/collect.py`) only reads. The one side effect is `git merge-tree`, which writes loose objects into the Git object store without touching any branch, index or file. The FlutterFlow CLI runs in a temporary folder, never inside your repository.
+
+To find the conversations of each branch, the collector reads the transcripts of the repository's own folders in `~/.claude/projects` (the main checkout and its worktrees, nothing else) and keeps a small index in the system's temporary folder, so later refreshes read only what was added. The first refresh on a large history can take some seconds.
 
 ## Em português
 

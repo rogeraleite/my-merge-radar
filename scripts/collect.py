@@ -4,12 +4,14 @@
 Usage:
   collect.py snapshot <cwd> [--self <sessionId>] [--ff-ttl <seconds>] [--lang en|pt]
   collect.py diff <cwd> <branch> [--lang en|pt]
+  collect.py about <cwd> <branch> [--lang en|pt]
 
 Read-only: nothing here changes the repository, its worktrees or FlutterFlow.
 The merge simulation uses `git merge-tree --write-tree`, which writes loose
 objects into Git's object store but touches no branch, index or file.
 """
 
+import calendar
 import hashlib
 import json
 import os
@@ -47,6 +49,10 @@ MSG = {
         "failed": "failed",
         "usage": "usage: collect.py snapshot|diff <cwd> ...",
         "unknown": "unknown command: {cmd}",
+        "ago_day": "{n} day(s) ago",
+        "ago_hour": "{n} hour(s) ago",
+        "ago_minute": "{n} minute(s) ago",
+        "ago_now": "just now",
     },
     "pt": {
         "not_repo": "{cwd} não é um repositório Git.",
@@ -69,6 +75,10 @@ MSG = {
         "failed": "falhou",
         "usage": "uso: collect.py snapshot|diff <cwd> ...",
         "unknown": "comando desconhecido: {cmd}",
+        "ago_day": "há {n} dia(s)",
+        "ago_hour": "há {n} hora(s)",
+        "ago_minute": "há {n} minuto(s)",
+        "ago_now": "agora há pouco",
     },
 }
 LANG = "en"
@@ -168,11 +178,49 @@ def list_branches(root, base):
 #   - **Deploy condition:** ...     (or **Condição de deploy:**)
 # and optionally a roles table with a "State"/"Estado" column and rows A3_Reviewer / A4_Finalizer.
 
-BRANCH_LINE = r"(?:Branch Git|Git branch):\*\*[^`]*`"
+BRANCH_LINE = r"(Branch Git|Git branch):\*\*[^`]*`"
 STAGE_RE = re.compile(r"^\s*-\s*\*\*(?:Etapa(?: atual)?|Stage|Current stage):\*\*\s*(.+)$", re.I)
 DEPLOY_RE = re.compile(r"^\s*-\s*\*\*(?:Condição de deploy|Deploy condition|Deploy status):\*\*\s*(.+)$", re.I)
 DONE_RE = re.compile(r"conclu|done|complete", re.I)
 APPROVED_RE = re.compile(r"conclu|aprov|done|approved|complete", re.I)
+
+
+# Sections that say what the work is for, in the order they are preferred.
+GOAL_HEADINGS = ["objetivo", "objetivos", "objective", "objectives", "goal", "goals", "purpose", "propósito",
+                 "escopo", "scope", "resumo", "summary", "contexto", "context"]
+HEADING_RE = re.compile(r"^#{2,4}\s+(.+?)\s*#*\s*$")
+
+
+def goal_from(text):
+    """(title, goal): the document's first `# ` heading and the first paragraph of its goal section."""
+    lines = (text or "").splitlines()
+    title = None
+    for line in lines:
+        if line.startswith("# "):
+            title = clean_md(re.sub(r"\s*[:·—-]\s*status\s*$", "", line[2:].strip(), flags=re.I), 120)
+            break
+    found = {}
+    for i, line in enumerate(lines):
+        m = HEADING_RE.match(line)
+        if not m:
+            continue
+        name = re.sub(r"[^\wÀ-ú ]", "", m.group(1)).strip().lower()
+        key = next((g for g in GOAL_HEADINGS if name == g or name.startswith(g + " ")), None)
+        if not key or key in found:
+            continue
+        para = []
+        for nxt in lines[i + 1:]:
+            if nxt.startswith("#"):
+                break
+            if not nxt.strip():
+                if para:
+                    break
+                continue
+            para.append(nxt.strip().lstrip("-* ").strip())
+        if para:
+            found[key] = clean_md(" ".join(para), 420)
+    goal = next((found[g] for g in GOAL_HEADINGS if found.get(g)), None)
+    return title, goal
 
 
 def uses_sprint_status(root, base):
@@ -226,6 +274,24 @@ def sprint_status(root, base, ref, branch, harness, worktree=None):
         text = git_out(root, "show", f"{ref}:{path}")
     if not text:
         return None
+    title, goal = goal_from(text)
+    if not goal:
+        # The goal often lives next to the status, in the sprint's plan or README.
+        folder = os.path.dirname(path)
+        for sibling in ("plan.md", "README.md", "readme.md"):
+            rel = f"{folder}/{sibling}" if folder else sibling
+            other = None
+            if how == "branch-line-worktree":
+                try:
+                    other = open(os.path.join(worktree, rel), encoding="utf-8").read()
+                except OSError:
+                    other = None
+            if other is None:
+                other = git_out(root, "show", f"{ref}:{rel}") or None
+            if other:
+                goal = goal_from(other)[1]
+                if goal:
+                    break
     stage = deploy = ""
     roles = {}
     state_col = None
@@ -255,6 +321,8 @@ def sprint_status(root, base, ref, branch, harness, worktree=None):
     return {
         "path": path,
         "matchedBy": how,
+        "title": title,
+        "goal": goal,
         "etapa": clean_md(stage),
         "deploy": clean_md(deploy),
         "a3": a3,
@@ -370,6 +438,173 @@ def claude_sessions(roots, self_id):
             "isSelf": data.get("sessionId") == self_id,
         })
     return found
+
+
+# ---------------------------------------------------------------- conversation history per branch
+#
+# Every line of a Claude Code transcript carries the Git branch it was written on. An index of the
+# project's transcripts (open and closed conversations) says which ones worked on each branch, under
+# what title, and what was asked there. Transcripts only grow, so the index keeps a byte offset per
+# file and reads only what was added since the last run.
+
+BRANCH_FIELD = re.compile(r'"gitBranch":"([^"]*)"')
+TS_FIELD = re.compile(r'"timestamp":"([^"]+)"')
+PROMPTS_PER_BRANCH = 3
+
+
+def encoded_dir(path):
+    return re.sub(r"[^A-Za-z0-9]", "-", path or "")
+
+
+def prompt_text(row):
+    if row.get("isMeta") or row.get("isSidechain") or row.get("isCompactSummary"):
+        return None
+    content = (row.get("message") or {}).get("content")
+    if isinstance(content, str):
+        text = content
+    elif isinstance(content, list):
+        if any(isinstance(x, dict) and x.get("type") == "tool_result" for x in content):
+            return None
+        text = " ".join(x.get("text", "") for x in content if isinstance(x, dict) and x.get("type") == "text")
+    else:
+        return None
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text or text.startswith("<") or text.startswith("[Request interrupted") \
+            or text.startswith("This session is being continued"):
+        return None
+    return text if len(text) <= 240 else text[:239] + "…"
+
+
+def index_transcript(path, entry):
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return None
+    if entry and entry.get("offset") == size:
+        return entry
+    if not entry or size < entry.get("offset", 0):
+        entry = {"offset": 0, "title": None, "custom": None, "branches": {}}
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(entry["offset"])
+            data = fh.read()
+    except OSError:
+        return entry
+    end = data.rfind(b"\n")
+    if end < 0:
+        return entry
+    entry["offset"] += end + 1
+    for raw in data[: end + 1].split(b"\n"):
+        if not raw:
+            continue
+        head = raw[:60]
+        if b'"ai-title"' in head or b'"custom-title"' in head:
+            try:
+                row = json.loads(raw)
+            except ValueError:
+                continue
+            if row.get("type") == "custom-title" and row.get("customTitle"):
+                entry["custom"] = row["customTitle"]
+            elif row.get("aiTitle"):
+                entry["title"] = row["aiTitle"]
+            continue
+        line = raw.decode("utf-8", "replace")
+        m = BRANCH_FIELD.search(line)
+        if not m or m.group(1) in ("", "HEAD"):
+            continue
+        b = entry["branches"].setdefault(m.group(1), {"n": 0, "first": None, "last": None, "prompts": []})
+        b["n"] += 1
+        ts = TS_FIELD.search(line)
+        if ts:
+            b["first"] = b["first"] or ts.group(1)
+            b["last"] = ts.group(1)
+        if len(b["prompts"]) < PROMPTS_PER_BRANCH and '"type":"user"' in line and '"tool_use_id"' not in line:
+            try:
+                text = prompt_text(json.loads(line))
+            except ValueError:
+                text = None
+            # Short replies ("continue", "1. yes") say little about what the work is.
+            if text and len(text) >= 30 and text not in b["prompts"]:
+                b["prompts"].append(text)
+    return entry
+
+
+def conversation_history(main_root, worktree_paths):
+    """{branch: [{sessionId, title, prompts, first, last, lines}]} from the project's transcripts."""
+    projects = os.path.join(HOME, ".claude", "projects")
+    dirs = set()
+    for p in [main_root] + list(worktree_paths):
+        for variant in {p, os.path.realpath(p)}:
+            d = os.path.join(projects, encoded_dir(variant))
+            if os.path.isdir(d):
+                dirs.add(d)
+    key = hashlib.sha1(main_root.encode()).hexdigest()[:12]
+    cache_path = os.path.join(TMP, f"my-merge-radar-history-{key}.json")
+    try:
+        cache = json.load(open(cache_path, encoding="utf-8"))
+        if cache.get("v") != 2:
+            cache = {}
+    except (OSError, ValueError):
+        cache = {}
+    files = cache.get("files", {})
+    fresh = {}
+    for d in sorted(dirs):
+        for name in os.listdir(d):
+            if not name.endswith(".jsonl"):
+                continue
+            path = os.path.join(d, name)
+            entry = index_transcript(path, files.get(path))
+            if entry:
+                fresh[path] = entry
+    try:
+        tmp = cache_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"v": 2, "files": fresh}, fh, ensure_ascii=False)
+        os.replace(tmp, cache_path)
+    except OSError:
+        pass
+    by_branch = {}
+    for path, entry in fresh.items():
+        session_id = os.path.basename(path)[: -len(".jsonl")]
+        for branch, b in entry["branches"].items():
+            by_branch.setdefault(branch, []).append({
+                "sessionId": session_id,
+                "title": entry.get("custom") or entry.get("title"),
+                "prompts": b["prompts"],
+                "first": b["first"],
+                "last": b["last"],
+                "lines": b["n"],
+            })
+    return by_branch
+
+
+def ago(iso):
+    """'3 days ago' / 'há 3 dias' from an ISO timestamp."""
+    try:
+        then = calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (TypeError, ValueError):
+        return ""
+    secs = max(0, time.time() - then)
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        if secs >= size:
+            n = int(secs // size)
+            return t(f"ago_{unit}", n=n)
+    return t("ago_now")
+
+
+def areas_touched(root, base, ref, dirty):
+    """Folders the branch changes (committed and pending), the busiest first."""
+    files = set(l for l in git_out(root, "diff", "--name-only", f"{base}...{ref}").splitlines() if l.strip())
+    for line in dirty:
+        path = line[3:].split(" -> ")[-1].strip().strip('"')
+        if path:
+            files.add(path)
+    counts = {}
+    for f in files:
+        folder = os.path.dirname(f.rstrip("/")) or "."
+        counts[folder] = counts.get(folder, 0) + 1
+    top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    return {"files": len(files), "folders": [{"path": p, "files": n} for p, n in top[:6]], "more": max(0, len(top) - 6)}
 
 
 # ---------------------------------------------------------------- FlutterFlow (optional)
@@ -513,6 +748,8 @@ def snapshot(cwd, self_id, ff_ttl):
     harness = harness_sessions(root)
     sessions = claude_sessions([root] + list(wts.values()), self_id)
     check_sprints = uses_sprint_status(root, base)
+    history = conversation_history(root, wts.values())
+    live = {s["sessionId"]: s for s in sessions}
 
     def sessions_for(branch, wt_path):
         return [s for s in sessions if s["gitBranch"] == branch
@@ -533,6 +770,7 @@ def snapshot(cwd, self_id, ff_ttl):
         item.update({"ahead": ahead, "behind": behind, "merged": ahead == 0, "isRemote": bool(b.get("isRemote")),
                      "worktree": wts.get(name), "harness": harness.get(name),
                      "commits": [], "conflicts": [], "dirty": [], "sprint": None,
+                     "description": None, "areas": None, "history": [], "historyMore": 0,
                      "blockers": [], "notes": [], "safe": False})
         item["sessions"] = sessions_for(name, wts.get(name))
         if item["worktree"] and os.path.isdir(item["worktree"]):
@@ -557,6 +795,17 @@ def snapshot(cwd, self_id, ff_ttl):
 
         short_name = name.split("/", 1)[1] if item["isRemote"] else name
         item["sprint"] = sprint_status(root, base, name, short_name, item["harness"], item["worktree"])
+        item["description"] = clean_md(git_out(root, "config", "--get", f"branch.{short_name}.description"), 420) or None
+        item["areas"] = areas_touched(root, base, name, item["dirty"])
+        past = sorted(history.get(short_name, []), key=lambda h: (-h["lines"], h["last"] or ""))
+        item["history"] = []
+        for h in past[:4]:
+            s_live = live.get(h["sessionId"])
+            item["history"].append(dict(h, lastAgo=ago(h["last"]),
+                                        name=s_live["name"] if s_live else None,
+                                        status=s_live["status"] if s_live else "closed",
+                                        isSelf=h["sessionId"] == self_id))
+        item["historyMore"] = max(0, len(past) - 4)
 
         blockers, notes = [], []
         if ahead == 0:
@@ -630,6 +879,45 @@ def diff(cwd, branch):
     return {"ok": True, "branch": branch, "base": base, "stat": stat, "patch": patch, "truncated": truncated}
 
 
+def about(cwd, branch):
+    """Everything known about one branch, as plain text for a model to summarise."""
+    snap = snapshot(cwd, None, 10**9)
+    if not snap.get("ok"):
+        return snap
+    b = next((x for x in snap["branches"] if x["name"] == branch), None)
+    if not b:
+        return {"ok": False, "error": branch}
+    root, base = snap["repo"]["mainRoot"], snap["repo"]["base"]
+    parts = [f"Branch: {branch} (base {base}; {b['ahead']} commit(s) ahead, {b['behind']} behind; last commit {b['when']})"]
+    if b.get("description"):
+        parts.append(f"Branch description: {b['description']}")
+    sp = b.get("sprint")
+    if sp:
+        for rel in [sp["path"], os.path.join(os.path.dirname(sp["path"]), "plan.md")]:
+            text = None
+            if b.get("worktree") and os.path.isfile(os.path.join(b["worktree"], rel)):
+                try:
+                    text = open(os.path.join(b["worktree"], rel), encoding="utf-8").read()
+                except OSError:
+                    text = None
+            text = text or git_out(root, "show", f"{branch}:{rel}")
+            if text:
+                parts.append(f"--- {rel} (start) ---\n{text[:4000]}")
+    if b.get("harness"):
+        parts.append("Declared scope: " + ", ".join(b["harness"].get("scope") or []))
+    if b["commits"]:
+        parts.append("Commits (newest first):\n" + "\n".join(f"- {c['subject']}" for c in b["commits"]))
+    stat = git_out(root, "diff", "--stat=100", f"{base}...{branch}")
+    if stat:
+        parts.append("Diff stat against base:\n" + "\n".join(stat.splitlines()[-40:]))
+    if b["dirty"]:
+        parts.append("Uncommitted files in the worktree:\n" + "\n".join(b["dirty"][:40]))
+    for h in b.get("history", []):
+        prompts = "\n".join(f"  > {p}" for p in h["prompts"])
+        parts.append(f"Claude conversation \"{h.get('title') or h['sessionId'][:8]}\" ({h['status']}, last on this branch {h['lastAgo']}):\n{prompts}")
+    return {"ok": True, "branch": branch, "context": "\n\n".join(parts)[:24000]}
+
+
 def main(argv):
     global LANG
     if "--lang" in argv:
@@ -642,6 +930,8 @@ def main(argv):
         self_id = argv[argv.index("--self") + 1] if "--self" in argv else None
         ttl = int(argv[argv.index("--ff-ttl") + 1]) if "--ff-ttl" in argv else 300
         print(json.dumps(snapshot(cwd, self_id, ttl), ensure_ascii=False))
+    elif cmd == "about" and len(argv) > 3 and not argv[3].startswith("--"):
+        print(json.dumps(about(cwd, argv[3]), ensure_ascii=False))
     elif cmd == "diff" and len(argv) > 3 and not argv[3].startswith("--"):
         print(json.dumps(diff(cwd, argv[3]), ensure_ascii=False))
     else:

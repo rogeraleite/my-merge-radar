@@ -1,12 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Branch, DiffView, GraphRow, Lang, Session, Snapshot, View } from '../types'
+import type { Branch, DiffView, GraphRow, HistoryItem, Lang, Session, Snapshot, Summary, View } from '../types'
 
 const PANE = 'my-merge-radar'
 const REFRESH_MS = 60_000
 
-const snapshot = atom({ plugin: 'my-merge-radar', key: 'snapshot' } as const, null, { shape: 'snap-1' })
+const snapshot = atom({ plugin: 'my-merge-radar', key: 'snapshot' } as const, null, { shape: 'snap-2' })
 const view = atom(
   { plugin: 'my-merge-radar', key: 'view' } as const,
   { expanded: [], msgFor: null, showGraph: true, showMerged: false, diff: null } as View,
@@ -15,6 +15,11 @@ const view = atom(
 const busy = atom({ plugin: 'my-merge-radar', key: 'busy' } as const, null)
 const error = atom({ plugin: 'my-merge-radar', key: 'error' } as const, null)
 const langAtom = atom({ plugin: 'my-merge-radar', key: 'lang' } as const, 'en')
+const summaries = atom(
+  { plugin: 'my-merge-radar', key: 'summaries' } as const,
+  {} as Record<string, Summary>,
+  { shape: 'sum-1' },
+)
 
 // Module variables start over at every reload, which is what the timer needs.
 let timer: Timer | null = null
@@ -106,6 +111,24 @@ const STRINGS = {
         `If any blocker still holds, explain it to me and do not merge.`,
       ].join('\n'),
     noBlockers: '- none',
+    workedOnIn: 'Worked on in:',
+    closed: 'closed',
+    moreConversations: (n: number) => `… and ${n} more conversation(s)`,
+    areas: (n: number) => `Changes ${n} file(s):`,
+    moreFolders: (n: number) => ` · +${n} folder(s)`,
+    description: 'Description:',
+    summarize: 'Summarize with Claude',
+    summarizing: 'Summarizing…',
+    resummarize: 'Summarize again',
+    hideSummary: 'Hide summary',
+    summaryFailed: 'Summary failed: ',
+    summaryStale: ' (the branch changed since)',
+    summaryLabel: 'Summary:',
+    summarySystem:
+      'You tell a developer what a work branch in their repository is about. From the material given ' +
+      '(sprint documents, commits, changed files, and the prompts of the Claude conversations that worked on it), ' +
+      'write at most 4 short sentences in English: what the work is for, what looks done, and what looks left ' +
+      'before it can be merged. Use only the material; when something is unclear, say so. No headings, no lists.',
   },
   pt: {
     title: 'Radar de merge',
@@ -190,6 +213,25 @@ const STRINGS = {
         `Se algum bloqueio continuar valendo, me explique e não faça o merge.`,
       ].join('\n'),
     noBlockers: '- nenhum',
+    workedOnIn: 'Trabalhada em:',
+    closed: 'fechada',
+    moreConversations: (n: number) => `… e mais ${n} conversa(s)`,
+    areas: (n: number) => `Mexe em ${n} arquivo(s):`,
+    moreFolders: (n: number) => ` · +${n} pasta(s)`,
+    description: 'Descrição:',
+    summarize: 'Resumir com o Claude',
+    summarizing: 'Resumindo…',
+    resummarize: 'Resumir de novo',
+    hideSummary: 'Esconder resumo',
+    summaryFailed: 'O resumo falhou: ',
+    summaryStale: ' (a branch mudou desde então)',
+    summaryLabel: 'Resumo:',
+    summarySystem:
+      'Você explica a um desenvolvedor do que se trata uma branch de trabalho do repositório dele. Com o material dado ' +
+      '(documentos da sprint, commits, arquivos alterados e os pedidos das conversas do Claude que trabalharam nela), ' +
+      'escreva no máximo 4 frases curtas em português do Brasil: para que serve o trabalho, o que parece pronto e o que ' +
+      'parece faltar antes do merge. Mantenha os termos técnicos em inglês (branch, merge, commit, bottom sheet). ' +
+      'Use só o material; quando algo não estiver claro, diga. Sem títulos, sem listas.',
   },
 }
 
@@ -276,6 +318,42 @@ async function loadDiff($: EngineInterface, branch: string): Promise<void> {
   } finally {
     await update($, busy, () => null)
   }
+}
+
+async function summarize($: EngineInterface, b: Branch): Promise<void> {
+  const lang = await read($, langAtom)
+  const s = STRINGS[lang]
+  const set = (x: Partial<Summary>) =>
+    update($, summaries, m => ({
+      ...m,
+      [b.name]: { sha: b.sha, text: '', pending: false, failed: null, ...m[b.name], ...x },
+    }))
+  await set({ pending: true, failed: null })
+  try {
+    const cwd = await $.session.root()
+    const data = (await runCollector($, ['about', cwd, b.name, '--lang', lang], 90_000)) as
+      | { ok: true; context: string }
+      | { ok: false; error: string }
+    if (!data.ok) throw new Error(data.error)
+    const r = await $.model.complete({
+      model: 'haiku',
+      system: s.summarySystem,
+      prompt: data.context,
+      maxTokens: 600,
+      timeoutMs: 60_000,
+    })
+    if (!r.isAnswered) throw new Error(r.reason)
+    await set({ sha: b.sha, text: r.text.trim(), pending: false, failed: null })
+  } catch (err) {
+    await set({ pending: false, failed: String((err as Error)?.message ?? err) })
+  }
+}
+
+function historyState(item: HistoryItem, s: Strings): string {
+  if (item.status === 'busy') return s.busy
+  if (item.status === 'idle') return s.idle
+  if (item.status === 'closed') return s.closed
+  return item.status
 }
 
 function stateLabel(session: Session, s: Strings): string {
@@ -375,6 +453,7 @@ export const register: Register = (on, options) => {
     const v = await read($, view)
     const working = await read($, busy)
     const problem = await read($, error)
+    const sums = await read($, summaries)
 
     const toolbar = (
       <Box flexDirection="row" gap={1} flexWrap="wrap" alignItems="center">
@@ -478,6 +557,10 @@ export const register: Register = (on, options) => {
       const others = b.sessions.filter(x => !x.isSelf)
       const sp = b.sprint
       const how = sp?.matchedBy ? (s.matchedBy[sp.matchedBy] ?? sp.matchedBy) : null
+      const sum = sums[b.name]
+      const known = new Set(b.history.map(item => item.sessionId))
+      const unlisted = b.sessions.filter(x => !known.has(x.sessionId))
+      const areas = b.areas
       return (
         <Box
           key={`card-${b.name}`}
@@ -492,6 +575,64 @@ export const register: Register = (on, options) => {
             <Text color={b.behind ? 'warning' : 'subtle'}> ↓{b.behind}</Text>
             <Text dimColor>{s.lastCommit(b.when)}</Text>
           </Text>
+          {sp && (sp.title || sp.goal) && (
+            <Text>
+              🎯 <Text bold>{sp.title ?? ''}</Text>
+              {sp.title && sp.goal ? ': ' : ''}
+              {sp.goal ?? ''}
+            </Text>
+          )}
+          {b.description && (
+            <Text>
+              <Text bold>{s.description}</Text> {b.description}
+            </Text>
+          )}
+          {b.history.length > 0 && (
+            <Box flexDirection="column">
+              <Text bold>{s.workedOnIn}</Text>
+              {b.history.map(item => (
+                <Box key={`h-${b.name}-${item.sessionId}`} flexDirection="column">
+                  <Text>
+                    💬 {item.title ?? item.name ?? item.sessionId.slice(0, 8)}
+                    {item.isSelf ? s.thisOne : ''}{' '}
+                    <Text dimColor color={item.status === 'closed' ? undefined : 'warning'}>
+                      — {historyState(item, s)}
+                      {item.lastAgo ? ` · ${item.lastAgo}` : ''}
+                    </Text>
+                  </Text>
+                  {item.prompts[0] && (
+                    <Text dimColor wrap="truncate-end">
+                      {'   '}“{cut(item.prompts[0], 200)}”
+                    </Text>
+                  )}
+                </Box>
+              ))}
+              {b.historyMore > 0 && <Text dimColor>{s.moreConversations(b.historyMore)}</Text>}
+            </Box>
+          )}
+          {areas && areas.files > 0 && (
+            <Text dimColor>
+              📁 {s.areas(areas.files)} {areas.folders.map(f => `${f.path} (${f.files})`).join(' · ')}
+              {areas.more ? s.moreFolders(areas.more) : ''}
+            </Text>
+          )}
+          {sum && (sum.text || sum.failed || sum.pending) && (
+            <Box flexDirection="column">
+              {sum.pending && <Text dimColor>{s.summarizing}</Text>}
+              {sum.failed && !sum.pending && (
+                <Text color="error">
+                  {s.summaryFailed}
+                  {sum.failed}
+                </Text>
+              )}
+              {sum.text !== '' && (
+                <Text>
+                  <Text bold>{s.summaryLabel}</Text> {sum.text}
+                  <Text dimColor>{sum.sha !== b.sha ? s.summaryStale : ''}</Text>
+                </Text>
+              )}
+            </Box>
+          )}
           <Text bold color={b.safe ? 'success' : 'error'}>
             {b.safe ? s.safe(base) : s.unsafe(b.blockers.length)}
           </Text>
@@ -522,10 +663,10 @@ export const register: Register = (on, options) => {
               {cut(b.harness.scope.join(', ') || '—', 220)}
             </Text>
           )}
-          {b.sessions.length > 0 && (
+          {unlisted.length > 0 && (
             <Text>
               <Text bold>{s.conversations}</Text>{' '}
-              {b.sessions.map(x => `${x.name}${x.isSelf ? s.thisOne : ''} — ${stateLabel(x, s)}`).join(' · ')}
+              {unlisted.map(x => `${x.name}${x.isSelf ? s.thisOne : ''} — ${stateLabel(x, s)}`).join(' · ')}
             </Text>
           )}
           {b.worktree && (
@@ -544,6 +685,14 @@ export const register: Register = (on, options) => {
             </Text>
           )}
           <Box flexDirection="row" gap={1} flexWrap="wrap">
+            <Button
+              key={`sum-${b.name}`}
+              label={sum?.pending ? s.summarizing : sum?.text ? s.resummarize : s.summarize}
+              onPress={() => {
+                // Do not wait: the model call takes longer than the 10 s a ui.press gets.
+                if (!sum?.pending) void summarize($, b)
+              }}
+            />
             <Button
               key={`commits-${b.name}`}
               label={isOpen ? s.hideCommits : s.commits(b.ahead)}
