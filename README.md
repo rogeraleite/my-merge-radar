@@ -8,6 +8,8 @@ It is for people who run several work fronts at once, each on its own branch or 
 
 ## Install
 
+It is also listed in [roger-mods](https://github.com/rogeraleite/roger-mods), together with [mission-band](https://github.com/rogeraleite/mission-band): `claude plugin marketplace add rogeraleite/roger-mods`, then `claude plugin install my-merge-radar@roger-mods`.
+
 In Claude Code (2.1.275 or later):
 
 ```
