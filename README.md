@@ -129,10 +129,11 @@ The state dir comes from an environment variable whose name ends in `_HARNESS_ST
 
 ### Mission cards
 
-When a conversation leaves a card in `~/.claude/mission-band/sessions/<session id>.json` (the mission-band plugin writes one), the pane shows it under that conversation: the feature, the sprint, how long ago it was updated, and one square per story (□ to do, ◧ in progress, ■ done, ▨ blocked) with the story in progress. A card updated more than 3 working turns ago is marked stale. Only open conversations are read.
+When a conversation leaves a card in `~/.claude/mission-band/sessions/<session id>.json` (the mission-band plugin writes one), the pane shows it under that conversation: the feature with its ID (`ref`) and source file (`source`) when given, the sprint, how long ago it was updated, and one square per story (□ to do, ◧ in progress, ■ done, ▨ blocked) with the story in progress. A card updated more than 3 working turns ago is marked stale. Only open conversations are read.
 
 ```json
-{ "sessionId": "…", "feature": "Config cascade", "sprint": "v6 · S2", "emblem": "🧾",
+{ "sessionId": "…", "feature": "Config cascade", "ref": "V6-006", "source": "docs/plan.md#cascade",
+  "sprint": "v6 · S2", "emblem": "🧾",
   "stories": [{ "id": "S1", "title": "City rule", "status": "done" }],
   "updatedAt": "2026-12-09T20:00:00Z", "staleTurns": 0 }
 ```

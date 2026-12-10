@@ -461,6 +461,8 @@ def mission_card(session_id):
     stale = data.get("staleTurns")
     return {
         "feature": str(data.get("feature") or "")[:80],
+        "ref": str(data.get("ref") or "")[:40],
+        "source": str(data.get("source") or "")[:200],
         "sprint": str(data.get("sprint") or "—")[:40],
         "summary": str(data.get("summary") or "")[:300],
         "emblem": str(data.get("emblem") or "🧭")[:8],

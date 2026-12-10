@@ -695,12 +695,15 @@ function missionRows(m: Mission, s: Strings, Text: ElementTable<'vscode'>['Text'
   const done = m.stories.filter(x => x.status === 'done').length
   const now = m.stories.find(x => x.status === 'blocked') ?? m.stories.find(x => x.status === 'doing')
   const stale = m.staleTurns >= MISSION_STALE_TURNS
+  const ref = m.ref && m.ref !== '—' && !m.feature.startsWith(m.ref) ? `${m.ref} ` : ''
+  const file = m.source ? m.source.split('#')[0] : ''
   return [
     <Text wrap="truncate-end">
       {'   '}
-      {m.emblem} <Text bold>{m.feature}</Text>
+      {m.emblem} <Text bold>{ref}{m.feature}</Text>
       <Text dimColor> · {m.sprint} · </Text>
       {stale ? <Text color="warning">{s.missionStale}, {m.updatedAgo}</Text> : <Text dimColor>{m.updatedAgo}</Text>}
+      {file ? <Text dimColor> · 📄 {file}</Text> : null}
     </Text>,
     ...(m.summary
       ? [

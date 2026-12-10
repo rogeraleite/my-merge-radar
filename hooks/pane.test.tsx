@@ -120,7 +120,7 @@ test('draws the branches and the verdict on every surface, in English', async ($
 
 test('shows the mission card mission-band left for an open conversation', async ($, on) => {
   const mission = {
-    feature: 'V6-006 Config cascade', sprint: 'v6 · S2', summary: 'Resolve config by city', emblem: '🧾',
+    feature: 'Config cascade', ref: 'V6-006', source: 'docs/delivery/v6-plan.md#cascade', sprint: 'v6 · S2', summary: 'Resolve config by city', emblem: '🧾',
     stories: [
       { id: 'S1', title: 'City rule', status: 'done' as const },
       { id: 'S2', title: 'Accountant screen', status: 'doing' as const },
@@ -139,7 +139,10 @@ test('shows the mission card mission-band left for an open conversation', async 
 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await ui.find({ type: 'Text', text: /V6-006 Config cascade/ }))?.text).toContain('v6 · S2')
+    const head = (await ui.find({ type: 'Text', text: /V6-006 Config cascade/ }))?.text ?? ''
+    expect(head).toContain('v6 · S2')
+    expect(head).toContain('📄 docs/delivery/v6-plan.md')
+    expect(head).not.toContain('#cascade')
     expect((await ui.find({ type: 'Text', text: /1\/3/ }))?.text).toContain('Accountant screen')
     expect(await ui.find({ type: 'Text', text: /Resolve config by city/ })).toBeTruthy()
     await ui.unmount()

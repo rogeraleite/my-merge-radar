@@ -2,6 +2,8 @@ export type MissionStory = { id: string; title: string; status: 'todo' | 'doing'
 
 export type Mission = {
   feature: string
+  ref?: string
+  source?: string
   sprint: string
   summary: string
   emblem: string
