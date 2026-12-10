@@ -93,6 +93,10 @@ Each pulse page carries `<meta name="version-pulse" content="n=…;base=<sha>;at
 
 The pane speaks English and Portuguese. The `language` option is `auto` by default: it follows Claude Code's `language` setting, then the system locale (`LC_ALL`, `LC_MESSAGES`, `LANG`). Set it to `en` or `pt` to choose one, from the plugin's options in `/plugin`.
 
+## Opening by itself
+
+The pane opens by itself when a conversation starts inside a Git repository. Outside Git it stays closed, and `/my-merge-radar` opens it anywhere. Turn off the `autoOpen` option in `/plugin` to open it only on request.
+
 ## Optional conventions
 
 Nothing below is required. The pane works on any Git repository; these only add detail when a project has them.

@@ -290,3 +290,38 @@ test('explaining the commits shows a headline and one line per commit', async ($
   expect(await until(() => ui.find({ type: 'Text', text: /↳ Adds the sheet with totals/ }))).toBeTruthy()
   await ui.unmount()
 })
+
+const startWith = async ($: never, on: never, isRepo: boolean) => {
+  const opened: string[] = []
+  const o = on as unknown as (event: string, hook: (...a: unknown[]) => unknown) => void
+  o('session.root', () => ({ value: '/repo' }))
+  o('env.get', () => ({ value: undefined }))
+  o('store.get', () => ({ value: null, version: 0 }))
+  o('command.register', () => ({ value: { command: 'my-merge-radar' } }))
+  o('clock.every', () => ({ value: { cancel() {} } }))
+  o('process.run', async (_$: unknown, e: unknown) => {
+    const argv = (e as { argv: string[] }).argv
+    if (argv.includes('--is-inside-work-tree')) return { value: { exitCode: isRepo ? 0 : 128, stdout: isRepo ? 'true\n' : '', stderr: '' } }
+    return { value: { exitCode: 1, stdout: '', stderr: 'not in test' } }
+  })
+  o('ui.open', (_$: unknown, e: unknown) => {
+    opened.push((e as { id: string }).id)
+    return { value: { isPlaced: true } }
+  })
+  o('session.start', (_: unknown, e: unknown) => ({ cwd: (e as { cwd: string }).cwd }))
+  await ($ as unknown as { session: { start: (i: unknown) => Promise<unknown> } }).session.start({ cwd: '/repo', surface: 'vscode', isInteractive: true })
+  await new Promise(r => setTimeout(r, 20))
+  return opened
+}
+
+test('opens the pane by itself in a Git repository', async ($, on) => {
+  expect(await startWith($ as never, on as never, true)).toContain('my-merge-radar')
+})
+
+test('stays closed outside Git', async ($, on) => {
+  expect(await startWith($ as never, on as never, false)).toEqual([])
+})
+
+test('stays closed when autoOpen is off', { options: { autoOpen: false } }, async ($, on) => {
+  expect(await startWith($ as never, on as never, true)).toEqual([])
+})

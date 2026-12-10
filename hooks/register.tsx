@@ -478,6 +478,16 @@ async function openPane($: EngineInterface): Promise<void> {
   void refresh($)
 }
 
+// Opened by itself at the start of a conversation, only inside a Git repository.
+async function openIfRepo($: EngineInterface): Promise<void> {
+  try {
+    const ran = await $.process.run(['git', 'rev-parse', '--is-inside-work-tree'], { cwd: await $.session.root() })
+    if (ran.exitCode === 0 && ran.stdout.trim() === 'true') await openPane($)
+  } catch {
+    // No Git, or no folder: the pane stays closed and /my-merge-radar still opens it.
+  }
+}
+
 async function loadDiff($: EngineInterface, branch: string): Promise<void> {
   const lang = await read($, langAtom)
   const s = STRINGS[lang]
@@ -805,6 +815,7 @@ export const register: Register = (on, options) => {
     const lang = await resolveLang($, options.language)
     await update($, langAtom, () => lang)
     await $.command.register({ name: 'my-merge-radar', description: STRINGS[lang].commandDescription })
+    if (options.autoOpen !== false) void openIfRepo($)
     return next(e)
   })
 

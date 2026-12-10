@@ -1,20 +1,38 @@
 {
   "name": "my-merge-radar",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "A pane beside the Claude Code chat that shows a Git repository's branches like GitHub does, the Claude conversations working on each one, which branches are safe to merge into main or can be deleted, and a version-pulse report every 5 closed branches.",
-  "author": { "name": "rogeraleite" },
+  "author": {
+    "name": "rogeraleite"
+  },
   "license": "MIT",
   "homepage": "https://github.com/rogeraleite/my-merge-radar",
   "repository": "https://github.com/rogeraleite/my-merge-radar",
-  "keywords": ["git", "branches", "merge", "worktrees", "pane"],
+  "keywords": [
+    "git",
+    "branches",
+    "merge",
+    "worktrees",
+    "pane"
+  ],
   "types": "./types/index.d.ts",
   "userConfig": {
     "language": {
       "type": "string",
       "title": "Language",
       "description": "Language of the pane: auto follows Claude Code's language setting, then the system locale.",
-      "options": ["auto", "en", "pt"],
+      "options": [
+        "auto",
+        "en",
+        "pt"
+      ],
       "default": "auto"
+    },
+    "autoOpen": {
+      "type": "boolean",
+      "title": "Open on start",
+      "description": "Open the pane by itself when a conversation starts in a Git repository.",
+      "default": true
     }
   }
 }
