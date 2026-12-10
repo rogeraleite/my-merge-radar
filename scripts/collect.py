@@ -462,7 +462,7 @@ def mission_card(session_id):
     return {
         "feature": str(data.get("feature") or "")[:80],
         "sprint": str(data.get("sprint") or "—")[:40],
-        "summary": str(data.get("summary") or "")[:200],
+        "summary": str(data.get("summary") or "")[:300],
         "emblem": str(data.get("emblem") or "🧭")[:8],
         "stories": stories,
         "updatedAgo": ago(data.get("updatedAt")),

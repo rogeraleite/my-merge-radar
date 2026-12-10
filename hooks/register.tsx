@@ -702,6 +702,14 @@ function missionRows(m: Mission, s: Strings, Text: ElementTable<'vscode'>['Text'
       <Text dimColor> · {m.sprint} · </Text>
       {stale ? <Text color="warning">{s.missionStale}, {m.updatedAgo}</Text> : <Text dimColor>{m.updatedAgo}</Text>}
     </Text>,
+    ...(m.summary
+      ? [
+          <Text wrap="wrap" maxLines={3}>
+            {'   '}
+            {m.summary}
+          </Text>,
+        ]
+      : []),
     <Text wrap="truncate-end">
       {'   '}
       <Text dimColor>

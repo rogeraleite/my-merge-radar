@@ -141,6 +141,7 @@ test('shows the mission card mission-band left for an open conversation', async 
     const ui = await $.ui.mount({ ...PANE, surface })
     expect((await ui.find({ type: 'Text', text: /V6-006 Config cascade/ }))?.text).toContain('v6 · S2')
     expect((await ui.find({ type: 'Text', text: /1\/3/ }))?.text).toContain('Accountant screen')
+    expect(await ui.find({ type: 'Text', text: /Resolve config by city/ })).toBeTruthy()
     await ui.unmount()
   }
 })
