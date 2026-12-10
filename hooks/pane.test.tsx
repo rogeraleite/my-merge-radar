@@ -118,6 +118,33 @@ test('draws the branches and the verdict on every surface, in English', async ($
   }
 })
 
+test('shows the mission card mission-band left for an open conversation', async ($, on) => {
+  const mission = {
+    feature: 'V6-006 Config cascade', sprint: 'v6 · S2', summary: 'Resolve config by city', emblem: '🧾',
+    stories: [
+      { id: 'S1', title: 'City rule', status: 'done' as const },
+      { id: 'S2', title: 'Accountant screen', status: 'doing' as const },
+      { id: 'S3', title: 'Snapshot', status: 'todo' as const },
+    ],
+    updatedAgo: '5 minute(s) ago', staleTurns: 0,
+  }
+  const withMission: Snapshot = {
+    ...SNAP,
+    branches: SNAP.branches.map(b =>
+      b.name === 'work/em-curso' ? { ...b, sessions: b.sessions.map(x => ({ ...x, mission })) } : b,
+    ),
+  }
+  on('state.get', ((_: unknown, e: { key: string }, next: (e: never) => unknown) =>
+    e.key === 'snapshot' ? { value: { value: { shape: 'snap-3', value: withMission }, version: 1 } } : seed('en')(_, e, next)) as never)
+
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect((await ui.find({ type: 'Text', text: /V6-006 Config cascade/ }))?.text).toContain('v6 · S2')
+    expect((await ui.find({ type: 'Text', text: /1\/3/ }))?.text).toContain('Accountant screen')
+    await ui.unmount()
+  }
+})
+
 test('draws in Portuguese when the language is pt', async ($, on) => {
   on('state.get', seed('pt') as never)
 

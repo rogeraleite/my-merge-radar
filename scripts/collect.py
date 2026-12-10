@@ -438,6 +438,38 @@ def transcript_tail(cwd, session_id):
     return {}
 
 
+# The mission-band plugin, where installed, leaves a card per conversation: what it is building,
+# its sprint and its stories. Read for open conversations only; a missing or partial card is none.
+MISSION_DIR = os.path.join(HOME, ".claude", "mission-band", "sessions")
+MISSION_STATUSES = ("todo", "doing", "done", "blocked")
+
+
+def mission_card(session_id):
+    if not session_id:
+        return None
+    try:
+        data = json.load(open(os.path.join(MISSION_DIR, f"{session_id}.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("sessionId") != session_id:
+        return None
+    stories = [
+        {"id": str(x.get("id", ""))[:24], "title": str(x.get("title", ""))[:100], "status": x.get("status")}
+        for x in (data.get("stories") or [])[:30]
+        if isinstance(x, dict) and x.get("status") in MISSION_STATUSES
+    ]
+    stale = data.get("staleTurns")
+    return {
+        "feature": str(data.get("feature") or "")[:80],
+        "sprint": str(data.get("sprint") or "—")[:40],
+        "summary": str(data.get("summary") or "")[:200],
+        "emblem": str(data.get("emblem") or "🧭")[:8],
+        "stories": stories,
+        "updatedAgo": ago(data.get("updatedAt")),
+        "staleTurns": stale if isinstance(stale, int) else 0,
+    }
+
+
 def claude_sessions(roots, self_id):
     folder = os.path.join(HOME, ".claude", "sessions")
     found = []
@@ -466,6 +498,7 @@ def claude_sessions(roots, self_id):
             "gitBranch": tail.get("gitBranch"),
             "lastAt": tail.get("at"),
             "isSelf": data.get("sessionId") == self_id,
+            "mission": mission_card(data.get("sessionId")),
         })
     return found
 

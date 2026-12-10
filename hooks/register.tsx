@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, Timer } from 'claude-code'
+import type { ElementTable, EngineInterface, Register, Timer } from 'claude-code'
 
 import type {
   Branch,
@@ -10,6 +10,7 @@ import type {
   HistoryItem,
   Lang,
   Ledger,
+  Mission,
   Session,
   Snapshot,
   Summary,
@@ -78,6 +79,9 @@ const STRINGS = {
       `${open} open branch(es) · ${merged} already merged · ${sessions} Claude conversation(s) open in this project`,
     baseSessions: (b: string) => `Conversations on ${b} or without a branch:`,
     thisOne: ' (this one)',
+    missionNow: 'now:',
+    missionBlocked: 'blocked:',
+    missionStale: '⚠ stale',
     graphTitle: (b: string) => `Graph (${b} + open branches)`,
     graphAlt: (n: number, b: string) => `Graph of ${n} commits of ${b} and the open branches`,
     lastCommit: (w: string) => ` · last commit ${w}`,
@@ -239,6 +243,9 @@ const STRINGS = {
       `${open} frente(s) em aberto · ${merged} já integrada(s) · ${sessions} conversa(s) do Claude abertas neste projeto`,
     baseSessions: (b: string) => `Conversas na ${b} ou sem branch:`,
     thisOne: ' (esta)',
+    missionNow: 'agora:',
+    missionBlocked: 'travado:',
+    missionStale: '⚠ desatualizada',
     graphTitle: (b: string) => `Gráfico (${b} + frentes em aberto)`,
     graphAlt: (n: number, b: string) => `Gráfico de ${n} commits da ${b} e das frentes em aberto`,
     lastCommit: (w: string) => ` · último commit ${w}`,
@@ -679,6 +686,40 @@ function stateLabel(session: Session, s: Strings): string {
   return session.status
 }
 
+const MISSION_GLYPH = { todo: '□', doing: '◧', done: '■', blocked: '▨' } as const
+const MISSION_COLOR = { todo: 'inactive', doing: 'warning', done: 'success', blocked: 'error' } as const
+const MISSION_STALE_TURNS = 3
+
+// The card mission-band leaves for a conversation: feature, sprint, age and one square per story.
+function missionRows(m: Mission, s: Strings, Text: ElementTable<'vscode'>['Text']) {
+  const done = m.stories.filter(x => x.status === 'done').length
+  const now = m.stories.find(x => x.status === 'blocked') ?? m.stories.find(x => x.status === 'doing')
+  const stale = m.staleTurns >= MISSION_STALE_TURNS
+  return [
+    <Text wrap="truncate-end">
+      {'   '}
+      {m.emblem} <Text bold>{m.feature}</Text>
+      <Text dimColor> · {m.sprint} · </Text>
+      {stale ? <Text color="warning">{s.missionStale}, {m.updatedAgo}</Text> : <Text dimColor>{m.updatedAgo}</Text>}
+    </Text>,
+    <Text wrap="truncate-end">
+      {'   '}
+      <Text dimColor>
+        {done}/{m.stories.length}{' '}
+      </Text>
+      {m.stories.map(x => (
+        <Text color={MISSION_COLOR[x.status]}>{MISSION_GLYPH[x.status]} </Text>
+      ))}
+      {now && (
+        <Text>
+          <Text dimColor> {now.status === 'blocked' ? s.missionBlocked : s.missionNow} </Text>
+          <Text color={MISSION_COLOR[now.status]}>{now.title}</Text>
+        </Text>
+      )}
+    </Text>,
+  ]
+}
+
 function esc(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
@@ -853,6 +894,14 @@ export const register: Register = (on, options) => {
             {s.baseSessions(base)}{' '}
             {snap.base.sessions.map(x => `${x.name}${x.isSelf ? s.thisOne : ''} — ${stateLabel(x, s)}`).join(' · ')}
           </Text>
+        )}
+        {snap.base.sessions.map(x =>
+          x.mission ? (
+            <Box key={`m-base-${x.sessionId}`} flexDirection="column">
+              <Text dimColor>💬 {x.name}{x.isSelf ? s.thisOne : ''}</Text>
+              {missionRows(x.mission, s, Text)}
+            </Box>
+          ) : null,
         )}
       </Box>
     )
@@ -1037,6 +1086,10 @@ export const register: Register = (on, options) => {
                       {'   '}“{cut(item.prompts[0], 200)}”
                     </Text>
                   )}
+                  {(() => {
+                    const m = b.sessions.find(x => x.sessionId === item.sessionId)?.mission
+                    return m ? missionRows(m, s, Text) : null
+                  })()}
                 </Box>
               ))}
               {b.historyMore > 0 && <Text dimColor>{s.moreConversations(b.historyMore)}</Text>}
@@ -1100,6 +1153,14 @@ export const register: Register = (on, options) => {
               <Text bold>{s.conversations}</Text>{' '}
               {unlisted.map(x => `${x.name}${x.isSelf ? s.thisOne : ''} — ${stateLabel(x, s)}`).join(' · ')}
             </Text>
+          )}
+          {unlisted.map(x =>
+            x.mission ? (
+              <Box key={`m-${b.name}-${x.sessionId}`} flexDirection="column">
+                <Text dimColor>💬 {x.name}</Text>
+                {missionRows(x.mission, s, Text)}
+              </Box>
+            ) : null,
           )}
           {b.worktree && (
             <Text dimColor>

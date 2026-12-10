@@ -127,6 +127,16 @@ Projects that create one worktree per work front with a script can record each o
 
 The state dir comes from an environment variable whose name ends in `_HARNESS_STATE_DIR`, or from a `*_STATE_DIR:-<path>}` default in `scripts/_session_lib.sh`. When a branch has a harness entry, the pane shows its scope, and the merge request asks Claude to finish it with the project's `session-finish` script.
 
+### Mission cards
+
+When a conversation leaves a card in `~/.claude/mission-band/sessions/<session id>.json` (the mission-band plugin writes one), the pane shows it under that conversation: the feature, the sprint, how long ago it was updated, and one square per story (□ to do, ◧ in progress, ■ done, ▨ blocked) with the story in progress. A card updated more than 3 working turns ago is marked stale. Only open conversations are read.
+
+```json
+{ "sessionId": "…", "feature": "Config cascade", "sprint": "v6 · S2", "emblem": "🧾",
+  "stories": [{ "id": "S1", "title": "City rule", "status": "done" }],
+  "updatedAt": "2026-12-09T20:00:00Z", "staleTurns": 0 }
+```
+
 ## What it changes
 
 The collector (`scripts/collect.py`) only reads. Deleting a branch happens only through the two-press button above, and the pulse report is written by Claude, after you send the request. The collector's one side effect is `git merge-tree`, which writes loose objects into the Git object store without touching any branch, index or file. The FlutterFlow CLI runs in a temporary folder, never inside your repository.

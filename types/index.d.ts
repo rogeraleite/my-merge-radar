@@ -1,3 +1,15 @@
+export type MissionStory = { id: string; title: string; status: 'todo' | 'doing' | 'done' | 'blocked' }
+
+export type Mission = {
+  feature: string
+  sprint: string
+  summary: string
+  emblem: string
+  stories: MissionStory[]
+  updatedAgo: string
+  staleTurns: number
+}
+
 export type Session = {
   sessionId: string
   name: string
@@ -7,6 +19,7 @@ export type Session = {
   gitBranch: string | null
   lastAt: string | null
   isSelf: boolean
+  mission?: Mission | null
 }
 
 export type Commit = { short: string; subject: string; when: string; author: string }
