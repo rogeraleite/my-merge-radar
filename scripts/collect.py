@@ -3,6 +3,7 @@
 
 Usage:
   collect.py snapshot <cwd> [--self <sessionId>] [--ff-ttl <seconds>] [--lang en|pt]
+  collect.py titles <cwd> <sha>...
   collect.py diff <cwd> <branch> [--lang en|pt]
   collect.py about <cwd> <branch> [--lang en|pt]
   collect.py commits <cwd> <branch> [--lang en|pt]
@@ -516,6 +517,69 @@ BRANCH_FIELD = re.compile(r'"gitBranch":"([^"]*)"')
 TS_FIELD = re.compile(r'"timestamp":"([^"]+)"')
 PROMPTS_PER_BRANCH = 3
 
+# A conversation's commits: a Bash call that runs `git commit`, then the hashes its output shows.
+# `[branch abc1234] subject` is git's own line; a hash from a `git log` in the same call counts only
+# when the commit's subject is in the command, which the snapshot checks against the real commit.
+GIT_COMMIT = re.compile(r"\bgit\b(?:\s+-[Cc]\s+\S+)*\s+commit\b(?!-)")
+COMMIT_LINE = re.compile(r"\[[^\]\s]+(?: \([^)]*\))? ([0-9a-f]{7,40})\]")
+HASH_TOKEN = re.compile(r"(?<![0-9A-Za-z])([0-9a-f]{7,40})(?![0-9A-Za-z])")
+COMMITS_PER_TRANSCRIPT = 400
+
+
+def squash(text):
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
+def tool_result_text(row, tool_id):
+    for x in (row.get("message") or {}).get("content") or []:
+        if not isinstance(x, dict) or x.get("type") != "tool_result" or x.get("tool_use_id") != tool_id:
+            continue
+        content = x.get("content")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return "\n".join(y.get("text", "") for y in content if isinstance(y, dict))
+    return ""
+
+
+def note_commit_call(raw, entry):
+    """A Bash call that commits: remember its id and the part of the command with the message."""
+    if b'"tool_use"' not in raw or b"commit" not in raw:
+        return
+    try:
+        row = json.loads(raw)
+    except ValueError:
+        return
+    for x in (row.get("message") or {}).get("content") or []:
+        if not isinstance(x, dict) or x.get("type") != "tool_use" or x.get("name") != "Bash":
+            continue
+        command = str((x.get("input") or {}).get("command") or "")
+        m = GIT_COMMIT.search(command)
+        if m and x.get("id"):
+            pending = entry.setdefault("pending", {})
+            pending[x["id"]] = squash(command[m.end(): m.end() + 1500])[:600]
+            for old in list(pending)[:-5]:
+                pending.pop(old, None)
+
+
+def note_commit_result(raw, entry):
+    pending = entry.get("pending") or {}
+    hit = next((i for i in pending if i.encode() in raw), None)
+    if not hit:
+        return
+    try:
+        row = json.loads(raw)
+    except ValueError:
+        return
+    snippet = pending.pop(hit)
+    out = tool_result_text(row, hit)
+    strong = set(COMMIT_LINE.findall(out))
+    tokens = sorted(x for x in strong | set(HASH_TOKEN.findall(out)) if not x.isdigit())[:12]
+    # No hash in the output (`git commit -q`): the message alone still names the commit, even rebased.
+    for token in tokens or [""]:
+        entry.setdefault("commits", []).append([token, token in strong, snippet])
+    entry["commits"] = entry.get("commits", [])[-COMMITS_PER_TRANSCRIPT:]
+
 
 def encoded_dir(path):
     return re.sub(r"[^A-Za-z0-9]", "-", path or "")
@@ -548,7 +612,7 @@ def index_transcript(path, entry):
     if entry and entry.get("offset") == size:
         return entry
     if not entry or size < entry.get("offset", 0):
-        entry = {"offset": 0, "title": None, "custom": None, "branches": {}}
+        entry = {"offset": 0, "title": None, "custom": None, "branches": {}, "commits": [], "pending": {}}
     try:
         with open(path, "rb") as fh:
             fh.seek(entry["offset"])
@@ -573,6 +637,9 @@ def index_transcript(path, entry):
             elif row.get("aiTitle"):
                 entry["title"] = row["aiTitle"]
             continue
+        note_commit_call(raw, entry)
+        if entry.get("pending") and b'"tool_use_id"' in raw:
+            note_commit_result(raw, entry)
         line = raw.decode("utf-8", "replace")
         m = BRANCH_FIELD.search(line)
         if not m or m.group(1) in ("", "HEAD"):
@@ -594,11 +661,12 @@ def index_transcript(path, entry):
     return entry
 
 
-def conversation_history(main_root, worktree_paths):
-    """{branch: [{sessionId, title, prompts, first, last, lines}]} from the project's transcripts."""
+def conversation_history(main_root, worktree_paths, extra_cwds=()):
+    """({branch: [{sessionId, title, prompts, first, last, lines}]}, {sessionId: [[hash, strong, command]]})
+    from the project's transcripts."""
     projects = os.path.join(HOME, ".claude", "projects")
     dirs = set()
-    for p in [main_root] + list(worktree_paths):
+    for p in [main_root] + list(worktree_paths) + [c for c in extra_cwds if c]:
         for variant in {p, os.path.realpath(p)}:
             d = os.path.join(projects, encoded_dir(variant))
             if os.path.isdir(d):
@@ -607,7 +675,7 @@ def conversation_history(main_root, worktree_paths):
     cache_path = os.path.join(TMP, f"my-merge-radar-history-{key}.json")
     try:
         cache = json.load(open(cache_path, encoding="utf-8"))
-        if cache.get("v") != 2:
+        if cache.get("v") != 4:
             cache = {}
     except (OSError, ValueError):
         cache = {}
@@ -624,13 +692,15 @@ def conversation_history(main_root, worktree_paths):
     try:
         tmp = cache_path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"v": 2, "files": fresh}, fh, ensure_ascii=False)
+            json.dump({"v": 4, "files": fresh}, fh, ensure_ascii=False)
         os.replace(tmp, cache_path)
     except OSError:
         pass
-    by_branch = {}
+    by_branch, commits = {}, {}
     for path, entry in fresh.items():
         session_id = os.path.basename(path)[: -len(".jsonl")]
+        if entry.get("commits"):
+            commits.setdefault(session_id, []).extend(entry["commits"])
         for branch, b in entry["branches"].items():
             by_branch.setdefault(branch, []).append({
                 "sessionId": session_id,
@@ -640,7 +710,7 @@ def conversation_history(main_root, worktree_paths):
                 "last": b["last"],
                 "lines": b["n"],
             })
-    return by_branch
+    return by_branch, commits
 
 
 def ago(iso):
@@ -1070,6 +1140,59 @@ def flutterflow(main_root, ttl):
 
 # ---------------------------------------------------------------- graph
 
+# A commit title in the radar's format starts with a plain-language sentence, then " · " and the
+# project's technical title: "Agenda shows the month · feat(v3): calendar view (FF abc)".
+SUBJECT_SPLIT = " · "
+
+
+def split_subject(subject):
+    human, sep, tech = (subject or "").partition(SUBJECT_SPLIT)
+    if not sep or not human.strip() or not tech.strip():
+        return None, None
+    return human.strip(), tech.strip()
+
+
+def mark_chats(root, rows, sessions, commits_by_session):
+    """Which open conversation made each commit of the graph, and where each one is now."""
+    by_full = {r["sha"]: r for r in rows}
+    # A subject long enough to name one commit, found in a commit command's message, names that commit
+    # also after a rebase changed its hash.
+    by_subject = {}
+    for r in rows:
+        subject = squash(r["subject"])[:48]
+        if len(subject) >= 16:
+            by_subject.setdefault(subject, []).append(r)
+    for s in sessions:
+        sid = s["sessionId"]
+        for token, strong, snippet in commits_by_session.get(sid, []):
+            hits = []
+            if token:
+                row = next((r for x, r in by_full.items() if x.startswith(token)), None)
+                if row and (strong or squash(row["subject"])[:48] in snippet):
+                    hits.append(row)
+            hits += [r for subject, rs in by_subject.items() if subject in snippet for r in rs]
+            for row in hits:
+                if sid not in row["chats"]:
+                    row["chats"].append(sid)
+        branch = s.get("gitBranch")
+        if branch and branch != "HEAD":
+            tip = git_out(root, "rev-parse", "--verify", "--quiet", branch)
+            if tip in by_full and sid not in by_full[tip]["here"]:
+                by_full[tip]["here"].append(sid)
+
+
+def chat_list(sessions):
+    chats = []
+    for i, s in enumerate(sorted(sessions, key=lambda x: x["sessionId"] or "")):
+        m = s.get("mission") or {}
+        chats.append({
+            "sessionId": s["sessionId"], "name": s["name"], "emblem": m.get("emblem") or "",
+            "feature": m.get("feature") or "", "branch": s.get("gitBranch"), "status": s["status"],
+            "isSelf": s["isSelf"], "color": i,
+        })
+    return chats
+
+
 def graph(root, base, refs, labels):
     fmt = "%H\x1f%P\x1f%h\x1f%s\x1f%cr\x1f%an"
     code, out, _ = git(root, "log", "--topo-order", f"--format={fmt}", f"-n{GRAPH_COMMITS}", base, *refs)
@@ -1107,8 +1230,10 @@ def graph(root, base, refs, labels):
             new_lanes.add(slot)
         while lanes and lanes[-1] is None:
             lanes.pop()
+        human, tech = split_subject(c["subject"])
         rows.append({
-            "short": c["short"], "subject": c["subject"], "when": c["when"], "author": c["author"],
+            "sha": c["sha"], "short": c["short"], "subject": c["subject"], "human": human, "tech": tech,
+            "when": c["when"], "author": c["author"], "chats": [], "here": [],
             "lane": idx, "refs": labels.get(c["sha"], []), "isMerge": len(c["parents"]) > 1,
             "_before": before, "_after": list(lanes), "_new": new_lanes, "_sha": c["sha"],
         })
@@ -1149,7 +1274,7 @@ def snapshot(cwd, self_id, ff_ttl, ledger=None):
     harness = harness_sessions(root)
     sessions = claude_sessions([root] + list(wts.values()), self_id)
     check_sprints = uses_sprint_status(root, base)
-    history = conversation_history(root, wts.values())
+    history, commits_by_session = conversation_history(root, wts.values(), [s["cwd"] for s in sessions])
     live = {s["sessionId"]: s for s in sessions}
 
     def sessions_for(branch, wt_path):
@@ -1248,6 +1373,8 @@ def snapshot(cwd, self_id, ff_ttl, ledger=None):
     claimed = {s["sessionId"] for b in active for s in b["sessions"]}
     now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     new_ledger = update_ledger(root, base, ledger, active, now_iso)
+    the_graph = graph(root, base, graph_refs, labels)
+    mark_chats(root, the_graph["rows"], sessions, commits_by_session)
 
     return {
         "ok": True,
@@ -1261,7 +1388,8 @@ def snapshot(cwd, self_id, ff_ttl, ledger=None):
         },
         "branches": active,
         "merged": merged,
-        "graph": graph(root, base, graph_refs, labels),
+        "graph": the_graph,
+        "chats": chat_list(sessions),
         "flutterflow": flutterflow(root, ff_ttl),
         "sessionsTotal": len(sessions),
         "generatedAt": time.strftime("%H:%M:%S"),
@@ -1284,6 +1412,28 @@ def diff(cwd, branch):
         cut = patch.rfind("\ndiff --git", 0, DIFF_LIMIT)
         patch = patch[: cut + 1 if cut > 0 else DIFF_LIMIT]
     return {"ok": True, "branch": branch, "base": base, "stat": stat, "patch": patch, "truncated": truncated}
+
+
+def commit_titles(cwd, shas):
+    """What a model needs to give each commit a plain-language title: subject, body and files."""
+    info = repo_info(cwd)
+    if not info:
+        return {"ok": False, "error": t("not_repo", cwd=cwd)}
+    root = info["mainRoot"]
+    parts, found = [], []
+    for sha in shas[:40]:
+        if not re.fullmatch(r"[0-9a-f]{7,40}", sha):
+            continue
+        out = git_out(root, "show", "-s", "--format=%H\x1f%s\x1f%b", sha)
+        fields = out.split("\x1f")
+        if len(fields) < 3:
+            continue
+        files = git_out(root, "show", "--format=", "--name-only", sha).splitlines()
+        found.append(fields[0])
+        body = squash(fields[2])[:500]
+        listed = ", ".join(files[:12]) + (f" … {len(files) - 12} more" if len(files) > 12 else "")
+        parts.append(f"- {fields[0]}: {fields[1]}" + (f"\n  body: {body}" if body else "") + f"\n  files: {listed}")
+    return {"ok": True, "shas": found, "context": "\n".join(parts)[:40000]}
 
 
 def about(cwd, branch):
@@ -1347,6 +1497,9 @@ def main(argv):
         print(json.dumps(pulse_facts(cwd, ledger), ensure_ascii=False))
     elif cmd == "commits" and len(argv) > 3 and not argv[3].startswith("--"):
         print(json.dumps(branch_commits(cwd, argv[3]), ensure_ascii=False))
+    elif cmd == "titles":
+        print(json.dumps(commit_titles(cwd, [a for a in argv[3:] if not a.startswith("--") and a not in ("en", "pt")]),
+                         ensure_ascii=False))
     elif cmd == "about" and len(argv) > 3 and not argv[3].startswith("--"):
         print(json.dumps(about(cwd, argv[3]), ensure_ascii=False))
     elif cmd == "diff" and len(argv) > 3 and not argv[3].startswith("--"):

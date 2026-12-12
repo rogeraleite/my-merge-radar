@@ -157,8 +157,15 @@ export type Branch = {
 }
 
 export type GraphRow = {
+  sha: string
   short: string
   subject: string
+  /** The plain-language half of a "<sentence> · <technical title>" subject; null in any other subject. */
+  human: string | null
+  tech: string | null
+  /** Open conversations that made this commit, and those whose branch tip it is now (session ids). */
+  chats: string[]
+  here: string[]
   when: string
   author: string
   lane: number
@@ -166,6 +173,21 @@ export type GraphRow = {
   isMerge: boolean
   segs: [number, number][]
 }
+
+/** An open Claude conversation in this repository, as the graph marks it. */
+export type Chat = {
+  sessionId: string
+  name: string
+  emblem: string
+  feature: string
+  branch: string | null
+  status: string
+  isSelf: boolean
+  color: number
+}
+
+/** Plain-language titles the model wrote for commits whose subject has none, by full hash. */
+export type Titles = { done: Record<string, string>; pending: boolean; failed: string | null }
 
 export type FlutterFlow = {
   available: boolean
@@ -184,6 +206,7 @@ export type Snapshot = {
   branches: Branch[]
   merged: Branch[]
   graph: { rows: GraphRow[]; lanes: number }
+  chats: Chat[]
   flutterflow: FlutterFlow | null
   sessionsTotal: number
   generatedAt: string
@@ -221,6 +244,7 @@ declare module 'claude-code' {
       lang: Lang
       summaries: Shaped<Record<string, Summary>>
       explanations: Shaped<Record<string, Explanation>>
+      titles: Shaped<Titles>
       deleted: Deleted[]
     }
   }

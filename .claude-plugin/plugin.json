@@ -1,7 +1,7 @@
 {
   "name": "my-merge-radar",
-  "version": "0.5.0",
-  "description": "A pane beside the Claude Code chat that shows a Git repository's branches like GitHub does, the Claude conversations working on each one, which branches are safe to merge into main or can be deleted, and a version-pulse report every 5 closed branches.",
+  "version": "0.6.0",
+  "description": "A pane beside the Claude Code chat that shows a Git repository's branches like GitHub does, the Claude conversations working on each one and the commits they made, which branches are safe to merge into main or can be deleted, and a version-pulse report every 5 closed branches. It also asks Claude for commit titles that start in plain language.",
   "author": {
     "name": "rogeraleite"
   },
@@ -32,6 +32,12 @@
       "type": "boolean",
       "title": "Open on start",
       "description": "Open the pane by itself when a conversation starts in a Git repository.",
+      "default": true
+    },
+    "commitTitles": {
+      "type": "boolean",
+      "title": "Plain-language commit titles",
+      "description": "Ask Claude, in Git repositories, to start every commit title with a plain-language sentence, then ' · ' and the project's technical title.",
       "default": true
     }
   }

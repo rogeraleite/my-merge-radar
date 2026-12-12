@@ -3,6 +3,7 @@ import type { ElementTable, EngineInterface, Register, Timer } from 'claude-code
 
 import type {
   Branch,
+  Chat,
   Deleted,
   DiffView,
   Explanation,
@@ -14,6 +15,7 @@ import type {
   Session,
   Snapshot,
   Summary,
+  Titles,
   Triage,
   View,
 } from '../types'
@@ -21,7 +23,7 @@ import type {
 const PANE = 'my-merge-radar'
 const REFRESH_MS = 60_000
 
-const snapshot = atom({ plugin: 'my-merge-radar', key: 'snapshot' } as const, null, { shape: 'snap-3' })
+const snapshot = atom({ plugin: 'my-merge-radar', key: 'snapshot' } as const, null, { shape: 'snap-4' })
 const view = atom(
   { plugin: 'my-merge-radar', key: 'view' } as const,
   { expanded: [], msgFor: null, showGraph: true, showMerged: false, diff: null, confirmDelete: null, showEpics: false } as View,
@@ -40,13 +42,24 @@ const explanations = atom(
   {} as Record<string, Explanation>,
   { shape: 'exp-1' },
 )
+const titlesAtom = atom(
+  { plugin: 'my-merge-radar', key: 'titles' } as const,
+  { done: {}, pending: false, failed: null } as Titles,
+  { shape: 'tit-1' },
+)
 const deletedAtom = atom({ plugin: 'my-merge-radar', key: 'deleted' } as const, [] as Deleted[])
 
 // Module variables start over at every reload, which is what the timer needs.
 let timer: Timer | null = null
 let inflight = false
+// Whether the session's folder is in a Git repository: asked once, for the commit-title request.
+let inGit: Promise<boolean> | null = null
 
 const LANE_COLORS = ['#4f8fe6', '#d9822b', '#3fa46a', '#b566d6', '#d24f5a', '#2aa7b8', '#c9a227', '#7a86f0']
+// One color per open conversation, apart from the lanes' so a chat's ring does not read as a branch.
+const CHAT_COLORS = ['#e0489a', '#14a38b', '#f08c00', '#6f5bd6', '#3d8fd1', '#9c6b2f', '#c2410c', '#0f9fb3']
+const chatColor = (c: Chat) => CHAT_COLORS[c.color % CHAT_COLORS.length]
+const TITLES_PER_PRESS = 40
 
 const STRINGS = {
   en: {
@@ -84,6 +97,27 @@ const STRINGS = {
     missionStale: '⚠ stale',
     graphTitle: (b: string) => `Graph (${b} + open branches)`,
     graphAlt: (n: number, b: string) => `Graph of ${n} commits of ${b} and the open branches`,
+    chatsTitle: 'Open conversations in this repository:',
+    chatsKey: 'ring on a dot = commit that conversation made · filled tag = where it is now · ✦ = title written by Claude Haiku',
+    thisChat: 'this one',
+    onBranch: (b: string) => `on ${b}`,
+    titlesButton: (n: number) => `Plain-language titles (${n})`,
+    titlesPending: 'Writing plain-language titles…',
+    titlesFailed: 'Plain-language titles failed: ',
+    titlesSystem:
+      'You give each commit of a Git repository a plain-language title, like the title of a story: what was done, ' +
+      'where in the product, and what for, for someone who uses or runs the product. At most 70 characters, no ' +
+      'commit type, scope, IDs or hashes, and no "·". Write in the language the commit subjects are written in. ' +
+      'Use only the material; when a commit is unclear, describe what its files show. ' +
+      'Answer only JSON: {"titles": [{"sha": "<hash>", "text": "..."}]}.',
+    commitPolicy:
+      "Commit titles (asked by the user's My Merge Radar pane): start the first line of every commit message with a " +
+      'short plain-language sentence, like the title of a story, saying what this conversation delivered, where in the ' +
+      'product and what for, as someone who uses or runs the product would put it (for example "Cart shows the shipping ' +
+      'fee before payment"). Then " · " (space, middle dot, space) and the technical title in the format the project already ' +
+      'uses, with its type, scope, IDs and hashes. No "·" inside the plain sentence. Write the sentence in the language ' +
+      "of the project's commits. When the project prescribes a commit title format, this sentence goes before it and the " +
+      'technical part follows that format.',
     lastCommit: (w: string) => ` · last commit ${w}`,
     safe: (b: string) => `✓ Safe to merge into ${b}`,
     unsafe: (n: number) => `⛔ Do not merge yet (${n} blocker(s))`,
@@ -248,6 +282,27 @@ const STRINGS = {
     missionStale: '⚠ desatualizada',
     graphTitle: (b: string) => `Gráfico (${b} + frentes em aberto)`,
     graphAlt: (n: number, b: string) => `Gráfico de ${n} commits da ${b} e das frentes em aberto`,
+    chatsTitle: 'Chats abertos neste repositório:',
+    chatsKey: 'anel na bolinha = commit feito por aquele chat · etiqueta cheia = onde ele está agora · ✦ = título escrito pelo Claude Haiku',
+    thisChat: 'este chat',
+    onBranch: (b: string) => `na ${b}`,
+    titlesButton: (n: number) => `Títulos humanos (${n})`,
+    titlesPending: 'Escrevendo títulos humanos…',
+    titlesFailed: 'Os títulos humanos falharam: ',
+    titlesSystem:
+      'Você dá a cada commit de um repositório Git um título em linguagem humana, como título de uma história: o que foi ' +
+      'feito, onde no produto e para quê, para quem usa ou opera o produto. No máximo 70 caracteres, sem tipo de commit, ' +
+      'escopo, IDs nem hashes, e sem "·". Escreva no idioma em que os títulos dos commits estão escritos; em português, ' +
+      'mantenha termos técnicos em inglês (bottom sheet, dropdown, role). Use só o material; quando um commit não estiver ' +
+      'claro, descreva o que os arquivos mostram. Responda só JSON: {"titles": [{"sha": "<hash>", "text": "..."}]}.',
+    commitPolicy:
+      'Títulos de commit (pedido do painel Radar de merge do usuário): comece a primeira linha de toda mensagem de commit ' +
+      'com uma frase curta em linguagem humana, como título de uma história, dizendo o que esta conversa entregou, onde no ' +
+      'produto e para quê, do jeito que quem usa ou opera o produto diria (por exemplo "Carrinho mostra o frete ' +
+      'antes do pagamento"). Depois, " · " (espaço, ponto médio, espaço) e o título técnico no formato que o projeto já ' +
+      'usa, com tipo, escopo, IDs e hashes. Sem "·" dentro da frase humana. Escreva a frase no idioma dos commits do ' +
+      'projeto. Quando o projeto prescreve um formato de título de commit, a frase vem antes dele e a parte técnica segue ' +
+      'esse formato.',
     lastCommit: (w: string) => ` · último commit ${w}`,
     safe: (b: string) => `✓ Seguro para merge na ${b}`,
     unsafe: (n: number) => `⛔ Não mergear agora (${n} bloqueio(s))`,
@@ -423,6 +478,7 @@ async function mainRoot($: EngineInterface): Promise<string> {
 const ledgerKey = (root: string) => `ledger:${root}`
 const explainKey = (root: string) => `explanations:${root}`
 const deletedKey = (root: string) => `deleted:${root}`
+const titlesKey = (root: string) => `titles:${root}`
 
 async function readLedger($: EngineInterface, root: string): Promise<{ value: Ledger | null; version: number }> {
   const held = await $.store.get(ledgerKey(root), { isVersioned: true })
@@ -468,6 +524,17 @@ async function loadKept($: EngineInterface): Promise<void> {
   if (kept) await update($, explanations, m => ({ ...kept, ...m }))
   const gone = (await $.store.get(deletedKey(root))) as Deleted[] | undefined
   if (gone) await update($, deletedAtom, () => gone)
+  const titled = (await $.store.get(titlesKey(root))) as Record<string, string> | undefined
+  if (titled) await update($, titlesAtom, x => ({ ...x, done: { ...titled, ...x.done } }))
+}
+
+async function isRepo($: EngineInterface): Promise<boolean> {
+  try {
+    const ran = await $.process.run(['git', 'rev-parse', '--is-inside-work-tree'], { cwd: await $.session.root() })
+    return ran.exitCode === 0 && ran.stdout.trim() === 'true'
+  } catch {
+    return false
+  }
 }
 
 async function openPane($: EngineInterface): Promise<void> {
@@ -479,13 +546,10 @@ async function openPane($: EngineInterface): Promise<void> {
 }
 
 // Opened by itself at the start of a conversation, only inside a Git repository.
+// No Git, or no folder: the pane stays closed and /my-merge-radar still opens it.
 async function openIfRepo($: EngineInterface): Promise<void> {
-  try {
-    const ran = await $.process.run(['git', 'rev-parse', '--is-inside-work-tree'], { cwd: await $.session.root() })
-    if (ran.exitCode === 0 && ran.stdout.trim() === 'true') await openPane($)
-  } catch {
-    // No Git, or no folder: the pane stays closed and /my-merge-radar still opens it.
-  }
+  inGit ??= isRepo($)
+  if (await inGit) await openPane($)
 }
 
 async function loadDiff($: EngineInterface, branch: string): Promise<void> {
@@ -613,6 +677,68 @@ async function explain($: EngineInterface, b: Branch): Promise<void> {
     await $.store.set(explainKey(root), keep)
   } catch (err) {
     await set({ pending: false, failed: String((err as Error)?.message ?? err) })
+  }
+}
+
+type TitlesReply = { titles?: { sha?: string; text?: string }[] }
+
+const TITLES_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['titles'],
+  properties: {
+    titles: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['sha', 'text'],
+        properties: { sha: { type: 'string' }, text: { type: 'string' } },
+      },
+    },
+  },
+}
+
+// The commits of the graph whose subject has no plain-language half and no title written yet.
+function untitled(rows: GraphRow[], done: Record<string, string>): GraphRow[] {
+  return rows.filter(r => !r.human && !done[r.sha])
+}
+
+async function writeTitles($: EngineInterface, rows: GraphRow[]): Promise<void> {
+  const lang = await read($, langAtom)
+  const s = STRINGS[lang]
+  const wanted = untitled(rows, (await read($, titlesAtom)).done).slice(0, TITLES_PER_PRESS)
+  if (wanted.length === 0) return
+  await update($, titlesAtom, x => ({ ...x, pending: true, failed: null }))
+  try {
+    const cwd = await $.session.root()
+    const data = (await runCollector($, ['titles', cwd, ...wanted.map(r => r.sha), '--lang', lang], 60_000)) as
+      | { ok: true; context: string; shas: string[] }
+      | { ok: false; error: string }
+    if (!data.ok) throw new Error(data.error)
+    const r = await $.model.complete({
+      model: 'haiku',
+      system: s.titlesSystem,
+      prompt: data.context,
+      schema: TITLES_SCHEMA,
+      maxTokens: 4000,
+      timeoutMs: 90_000,
+    })
+    if (!r.isAnswered) throw new Error(r.reason)
+    const parsed = parseExplain(r.text) as unknown as TitlesReply | null
+    if (!parsed) throw new Error('no JSON in the answer')
+    const found: Record<string, string> = {}
+    for (const t of parsed.titles ?? []) {
+      const key = data.shas.find(x => t.sha && t.sha.length >= 7 && (x.startsWith(t.sha) || t.sha.startsWith(x)))
+      const text = (t.text ?? '').replace(/\s*·\s*/g, ' — ').trim()
+      if (key && text) found[key] = cut(text, 90)
+    }
+    await update($, titlesAtom, x => ({ done: { ...x.done, ...found }, pending: false, failed: null }))
+    const root = await mainRoot($)
+    const all = (await read($, titlesAtom)).done
+    await $.store.set(titlesKey(root), Object.fromEntries(Object.entries(all).slice(-600)))
+  } catch (err) {
+    await update($, titlesAtom, x => ({ ...x, pending: false, failed: String((err as Error)?.message ?? err) }))
   }
 }
 
@@ -749,32 +875,68 @@ function cut(text: string, n: number): string {
   return text.length > n ? `${text.slice(0, n - 1)}…` : text
 }
 
-function graphSvg(rows: GraphRow[], lanes: number): string {
-  const rowH = 22
+type GraphMarks = { titles: Record<string, string>; chats: Chat[] }
+
+// What a row reads first: the plain-language half of its subject, else a title Claude Haiku wrote
+// (marked ✦), else the subject itself; then the technical rest under it.
+function rowTexts(row: GraphRow, titles: Record<string, string>): { main: string; sub: string; written: boolean } {
+  if (row.human) return { main: row.human, sub: row.tech ?? '', written: false }
+  const written = titles[row.sha]
+  if (written) return { main: written, sub: row.subject, written: true }
+  return { main: row.subject, sub: '', written: false }
+}
+
+// The conversation's title without the emblem mission-band puts in front of it.
+const chatName = (c: Chat) => (c.emblem ? c.name.replace(c.emblem, '') : c.name).trim()
+
+function chatsById(chats: Chat[]): Map<string, Chat> {
+  return new Map(chats.map(c => [c.sessionId, c]))
+}
+
+// Text widths in the SVG are estimates: an emoji counts as two characters.
+const textW = (text: string, per: number) => [...text].reduce((n, ch) => n + (ch.codePointAt(0)! > 0x2400 ? 2 : 1), 0) * per
+
+function graphSvg(rows: GraphRow[], lanes: number, marks: GraphMarks = { titles: {}, chats: [] }): string {
   const laneW = 14
   const left = 10
-  const textX = left + Math.max(lanes, 1) * laneW + 8
-  const width = 760
-  const height = rows.length * rowH + 8
+  const textX = left + Math.max(lanes, 1) * laneW + 10
+  const width = 780
+  const byId = chatsById(marks.chats)
+  const texts = rows.map(r => rowTexts(r, marks.titles))
+  // A row with a second line (the technical title) is taller.
+  const heights = texts.map(t => (t.sub ? 36 : 22))
+  const ys: number[] = []
+  let acc = 12
+  for (const h of heights) {
+    ys.push(acc)
+    acc += h
+  }
+  const height = acc
   const x = (lane: number) => left + lane * laneW
-  const y = (r: number) => 12 + r * rowH
   const color = (lane: number) => LANE_COLORS[lane % LANE_COLORS.length]
+  const sans = 'font-family="ui-sans-serif, system-ui, sans-serif"'
   const parts: string[] = []
   rows.forEach((row, r) => {
     if (r + 1 >= rows.length) return
     for (const [a, b] of row.segs) {
       const x1 = x(a)
       const x2 = x(b)
-      const y1 = y(r)
-      const y2 = y(r + 1)
+      const y1 = ys[r] ?? 0
+      const y2 = ys[r + 1] ?? y1
+      const bend = (y2 - y1) * 0.6
       const lane = a === row.lane ? Math.max(a, b) : a
-      const d = x1 === x2 ? `M${x1} ${y1} L${x2} ${y2}` : `M${x1} ${y1} C${x1} ${y1 + rowH * 0.6} ${x2} ${y2 - rowH * 0.6} ${x2} ${y2}`
+      const d = x1 === x2 ? `M${x1} ${y1} L${x2} ${y2}` : `M${x1} ${y1} C${x1} ${y1 + bend} ${x2} ${y2 - bend} ${x2} ${y2}`
       parts.push(`<path d="${d}" stroke="${color(lane)}" stroke-width="2" fill="none"/>`)
     }
   })
   rows.forEach((row, r) => {
     const cx = x(row.lane)
-    const cy = y(r)
+    const cy = ys[r] ?? 0
+    const makers = row.chats.map(id => byId.get(id)).filter((c): c is Chat => !!c)
+    // One ring per open conversation that made the commit, the first innermost.
+    makers.forEach((c, i) => {
+      parts.push(`<circle cx="${cx}" cy="${cy}" r="${7.5 + i * 3}" fill="none" stroke="${chatColor(c)}" stroke-width="2"/>`)
+    })
     parts.push(
       row.isMerge
         ? `<circle cx="${cx}" cy="${cy}" r="4" fill="#ffffff" stroke="${color(row.lane)}" stroke-width="2"/>`
@@ -785,20 +947,48 @@ function graphSvg(rows: GraphRow[], lanes: number): string {
     tx += 58
     for (const ref of row.refs) {
       const label = cut(ref, 34)
-      const w = label.length * 6.4 + 10
+      const w = textW(label, 6.4) + 10
       parts.push(`<rect x="${tx}" y="${cy - 8}" width="${w}" height="16" rx="8" fill="${color(row.lane)}"/>`)
-      parts.push(`<text x="${tx + 5}" y="${cy + 4}" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="600" fill="#ffffff">${esc(label)}</text>`)
+      parts.push(`<text x="${tx + 5}" y="${cy + 4}" ${sans} font-size="11" font-weight="600" fill="#ffffff">${esc(label)}</text>`)
       tx += w + 6
     }
-    const room = Math.max(10, Math.floor((width - tx - 70) / 6.3))
-    parts.push(`<text x="${tx}" y="${cy + 4}" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#7d8796">${esc(cut(row.subject, room))}</text>`)
-    parts.push(`<text x="${width - 6}" y="${cy + 4}" text-anchor="end" font-family="ui-sans-serif, system-ui, sans-serif" font-size="10" fill="#9aa3af">${esc(row.when)}</text>`)
+    // Where each open conversation is now: a filled tag in its color.
+    for (const id of row.here) {
+      const c = byId.get(id)
+      if (!c) continue
+      // With more than one conversation on the commit, the emblem alone: the legend has the names.
+      const label = `◀ ${c.emblem && row.here.length > 1 ? c.emblem : `${c.emblem ? `${c.emblem} ` : ''}${cut(chatName(c), row.here.length > 1 ? 10 : 22)}`}`
+      const w = textW(label, 6.4) + 10
+      parts.push(`<rect x="${tx}" y="${cy - 8}" width="${w}" height="16" rx="3" fill="${chatColor(c)}"/>`)
+      parts.push(`<text x="${tx + 5}" y="${cy + 4}" ${sans} font-size="11" font-weight="600" fill="#ffffff">${esc(label)}</text>`)
+      tx += w + 6
+    }
+    // Who made it: the conversation's emblem in an outlined tag of its color.
+    for (const c of makers) {
+      const label = c.emblem || '●'
+      const w = textW(label, 6.4) + 8
+      parts.push(`<rect x="${tx}" y="${cy - 8}" width="${w}" height="16" rx="3" fill="none" stroke="${chatColor(c)}" stroke-width="1.5"/>`)
+      parts.push(`<text x="${tx + 4}" y="${cy + 4}" ${sans} font-size="11" fill="${chatColor(c)}">${esc(label)}</text>`)
+      tx += w + 4
+    }
+    const t = texts[r] ?? rowTexts(row, marks.titles)
+    const room = Math.max(10, Math.floor((width - tx - 74) / 6.6))
+    const main = `${t.written ? '✦ ' : ''}${t.main}`
+    const weight = t.sub ? ' font-weight="600"' : ''
+    parts.push(`<text x="${tx}" y="${cy + 4}" ${sans} font-size="12"${weight} fill="#7d8796">${esc(cut(main, room))}</text>`)
+    if (t.sub) {
+      const subRoom = Math.max(10, Math.floor((width - textX - 64) / 5.8))
+      parts.push(`<text x="${textX + 58}" y="${cy + 18}" ${sans} font-size="10.5" fill="#9aa3af">${esc(cut(t.sub, subRoom))}</text>`)
+    }
+    parts.push(`<text x="${width - 6}" y="${cy + 4}" text-anchor="end" ${sans} font-size="10" fill="#9aa3af">${esc(row.when)}</text>`)
   })
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${parts.join('')}</svg>`
 }
 
-function graphText(rows: GraphRow[], lanes: number): string[] {
-  return rows.map(row => {
+function graphText(rows: GraphRow[], lanes: number, marks: GraphMarks = { titles: {}, chats: [] }): string[] {
+  const byId = chatsById(marks.chats)
+  const lines: string[] = []
+  for (const row of rows) {
     const cells: string[] = []
     const active = new Set<number>()
     for (const [a] of row.segs) active.add(a)
@@ -806,8 +996,23 @@ function graphText(rows: GraphRow[], lanes: number): string[] {
       cells.push(i === row.lane ? (row.isMerge ? '◎' : '●') : active.has(i) ? '│' : ' ')
     }
     const refs = row.refs.length ? ` (${row.refs.join(', ')})` : ''
-    return `${cells.join(' ')}  ${row.short}${refs} ${row.subject}`
-  })
+    const here = row.here
+      .map(id => byId.get(id))
+      .filter((c): c is Chat => !!c)
+      .map(c => ` ◀ ${c.emblem || '●'} ${chatName(c)}`)
+      .join('')
+    const made = row.chats
+      .map(id => byId.get(id)?.emblem || (byId.has(id) ? '●' : ''))
+      .filter(Boolean)
+      .join('')
+    const t = rowTexts(row, marks.titles)
+    lines.push(`${cells.join(' ')}  ${row.short}${refs}${here} ${made ? `[${made}] ` : ''}${t.written ? '✦ ' : ''}${t.main}`)
+    if (t.sub) {
+      const rail = cells.map(c => (c === '●' || c === '◎' ? '│' : c)).join(' ')
+      lines.push(`${rail}           ${t.sub}`)
+    }
+  }
+  return lines
 }
 
 export const register: Register = (on, options) => {
@@ -817,6 +1022,16 @@ export const register: Register = (on, options) => {
     await $.command.register({ name: 'my-merge-radar', description: STRINGS[lang].commandDescription })
     if (options.autoOpen !== false) void openIfRepo($)
     return next(e)
+  })
+
+  // Asks every conversation in a Git repository for commit titles that start in plain language.
+  on('prompt.compose', async ($, e, next) => {
+    const composed = await next(e)
+    if (options.commitTitles === false) return composed
+    inGit ??= isRepo($)
+    if (!(await inGit)) return composed
+    const text = STRINGS[await read($, langAtom)].commitPolicy
+    return { sections: [...composed.sections, { id: 'my-merge-radar:commit-titles', text, scope: 'session' as const }] }
   })
 
   on('command.run', { command: 'my-merge-radar' }, async $ => {
@@ -836,6 +1051,7 @@ export const register: Register = (on, options) => {
     const sums = await read($, summaries)
     const exps = await read($, explanations)
     const gone = await read($, deletedAtom)
+    const titles = await read($, titlesAtom)
 
     const toolbar = (
       <Box flexDirection="row" gap={1} flexWrap="wrap" alignItems="center">
@@ -1017,14 +1233,53 @@ export const register: Register = (on, options) => {
     }
 
     const rows = snap.graph.rows.slice(0, 60)
+    const chats = snap.chats ?? []
+    const marks = { titles: titles.done, chats }
+    const missing = untitled(rows, titles.done).length
     const graph = v.showGraph && rows.length > 0 && (
       <Box flexDirection="column">
-        <Text bold>{s.graphTitle(base)}</Text>
+        <Box flexDirection="row" gap={1} flexWrap="wrap" alignItems="center">
+          <Text bold>{s.graphTitle(base)}</Text>
+          {titles.pending ? (
+            <Text dimColor>{s.titlesPending}</Text>
+          ) : (
+            missing > 0 && (
+              <Button
+                key="titles"
+                label={s.titlesButton(Math.min(missing, TITLES_PER_PRESS))}
+                onPress={() => {
+                  // Do not wait: the model can take longer than the 10 s a ui.press gets.
+                  void writeTitles($, rows)
+                }}
+              />
+            )
+          )}
+        </Box>
+        {titles.failed && <Text color="error">{`${s.titlesFailed}${titles.failed}`}</Text>}
+        {chats.length > 0 && (
+          <Box flexDirection="column">
+            <Text dimColor>{s.chatsTitle}</Text>
+            {chats.map(c => (
+              <Text key={`chat-${c.sessionId}`} wrap="truncate-end">
+                {'  '}
+                <Text color={chatColor(c) as `#${string}`}>■</Text> {c.emblem ? `${c.emblem} ` : ''}
+                <Text bold>{chatName(c)}</Text>
+                {c.feature ? <Text dimColor> — {c.feature}</Text> : null}
+                <Text dimColor>
+                  {c.branch && c.branch !== 'HEAD' ? ` · ${s.onBranch(c.branch)}` : ''}
+                  {` · ${c.status === 'busy' ? s.busy : c.status === 'idle' ? s.idle : c.status}`}
+                  {c.isSelf ? ` · ${s.thisChat}` : ''}
+                </Text>
+              </Text>
+            ))}
+            <Text dimColor wrap="wrap">{`  ${s.chatsKey}`}</Text>
+          </Box>
+        )}
         {Svg ? (
-          <Svg source={graphSvg(rows, snap.graph.lanes)} alt={s.graphAlt(rows.length, base)} />
+          <Svg source={graphSvg(rows, snap.graph.lanes, marks)} alt={s.graphAlt(rows.length, base)} />
         ) : (
           <Box overflowX="scroll" flexDirection="column">
-            {graphText(rows, snap.graph.lanes).map((line, i) => (
+            {graphText(rows, snap.graph.lanes, marks).map((line, i) => (
               <Text key={`g${i}`} mono wrap="truncate-end">
                 {line}
               </Text>

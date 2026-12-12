@@ -28,7 +28,10 @@ Requirements: Git and Python 3 on the `PATH`. The FlutterFlow CLI is optional (s
 
 ## What the pane shows
 
-- A commit graph of `main` and the open branches, with fork and merge lines.
+- A commit graph of `main` and the open branches, with fork and merge lines. Each commit reads first in plain language (see [Commit titles](#commit-titles)), with its technical title under it, and the graph marks the Claude conversations open in the repository:
+  - a legend lists them, each with a color, its mission-band emblem and feature when it has a card, and the branch it is on;
+  - a ring in the conversation's color around a commit's dot, and its emblem beside the commit, mark a commit that conversation made;
+  - a filled tag in its color (`◀ 🧾 name`) marks the commit where it is now: the tip of its branch.
 - For each open branch, first what it is about:
   - the sprint's title and goal, when the project keeps a sprint `status.md` (the goal comes from its `## Goal` / `## Objective` / `## Objetivo` section, or the `plan.md` next to it), and the branch description set with `git branch --edit-description`;
   - the Claude conversations that worked on the branch, open or closed, with their titles, when they were last on it, and the first thing asked there. They come from the transcripts Claude Code keeps in `~/.claude/projects`, read locally;
@@ -81,8 +84,25 @@ Pressing it gathers the facts (each epic's sprint goal, commits and changed file
 
 Each pulse page carries `<meta name="version-pulse" content="n=…;base=<sha>;at=…">`. The pane reads it to number the next pulse and to start the next window at that commit. The pulse number is the pulse's own: the pane never changes the project's `VERSION`, `CHANGELOG` or tags.
 
+## Commit titles
+
+In a Git repository, the pane asks every Claude conversation (through the system prompt) to start each commit title with a short plain-language sentence, like the title of a story: what was done, where in the product and what for. Then ` · ` and the technical title in the format the project already uses:
+
+```
+Cart shows the shipping fee before payment · feat(checkout): S3 — shipping line (PR #42)
+```
+
+The graph shows the sentence in bold and the technical title under it. The sentence is written in the language of the project's commits. Turn off the `commitTitles` option in `/plugin` to stop asking.
+
+For commits that have no sentence (older ones, or ones written by hand), the **Plain-language titles** button above the graph asks Claude Haiku for one, up to 40 commits a press. Those show with a ✦, are kept across sessions, and count toward the session's cost.
+
+### Which conversation made a commit
+
+The collector reads it from the transcripts Claude Code keeps in `~/.claude/projects`: a Bash call that ran `git commit`, and the hashes its output showed. A hash counts when it is git's own `[branch abc1234]` line, or when the commit's subject is in the command; a subject found in a commit command also names the commit after a rebase changed its hash. Only open conversations are marked.
+
 ## Buttons
 
+- **Plain-language titles**: see [Commit titles](#commit-titles).
 - **Summarize with Claude**: gathers the branch's sprint documents, commits, changed files and conversation prompts, and asks Claude Haiku for a summary of at most 4 sentences. It runs only when you press it, through your Claude Code session's own account, and counts toward the session's cost.
 - **Explain commits**: asks Claude Haiku for one sentence per commit (what changed and what for) and one line saying what the whole branch is. The explanations show under each commit and are kept across sessions, marked when the branch has changed since. It runs only when you press it, and counts toward the session's cost.
 - **Commits**: the commits the branch has and `main` does not.
@@ -146,13 +166,15 @@ When a conversation leaves a card in `~/.claude/mission-band/sessions/<session i
 
 ## What it changes
 
+Besides the pane, the mod adds one section to Claude's system prompt in Git repositories: the request for plain-language commit titles above (off with `commitTitles`). It does not rewrite commands or commit messages.
+
 The collector (`scripts/collect.py`) only reads. Deleting a branch happens only through the two-press button above, and the pulse report is written by Claude, after you send the request. The collector's one side effect is `git merge-tree`, which writes loose objects into the Git object store without touching any branch, index or file. The FlutterFlow CLI runs in a temporary folder, never inside your repository.
 
 To find the conversations of each branch, the collector reads the transcripts of the repository's own folders in `~/.claude/projects` (the main checkout and its worktrees, nothing else) and keeps a small index in the system's temporary folder, so later refreshes read only what was added. The first refresh on a large history can take some seconds.
 
 ## Em português
 
-Painel ao lado do chat do Claude Code que mostra as branches de um repositório Git como o GitHub, as conversas do Claude trabalhando em cada uma e o que é seguro mergear na `main`. Instale com `/plugin install my-merge-radar --marketplace rogeraleite/my-merge-radar` e abra com `/my-merge-radar`. O painel segue o idioma do Claude Code; para fixar em português, ponha a opção `language` em `pt`.
+Painel ao lado do chat do Claude Code que mostra as branches de um repositório Git como o GitHub, as conversas do Claude trabalhando em cada uma e o que é seguro mergear na `main`. Ele também pede a toda conversa do Claude que comece o título de cada commit com uma frase em linguagem humana, seguida de ` · ` e do título técnico de sempre; o gráfico mostra a frase em destaque e marca, com cor e emblema, qual chat aberto fez cada commit e onde cada um está agora. Instale com `/plugin install my-merge-radar --marketplace rogeraleite/my-merge-radar` e abra com `/my-merge-radar`. O painel segue o idioma do Claude Code; para fixar em português, ponha a opção `language` em `pt`.
 
 ## License
 

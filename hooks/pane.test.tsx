@@ -69,11 +69,21 @@ const SNAP: Snapshot = {
   graph: {
     lanes: 2,
     rows: [
-      { short: 'aaa1111', subject: 'feat: pronta', when: '1h', author: 'R', lane: 0, refs: ['work/pronta'], isMerge: false, segs: [[0, 0]] },
-      { short: 'bbb2222', subject: 'wip', when: '1d', author: 'R', lane: 1, refs: ['work/em-curso'], isMerge: false, segs: [[0, 0], [1, 0]] },
-      { short: 'abc1234', subject: 'base', when: '2h', author: 'R', lane: 0, refs: ['main'], isMerge: false, segs: [] },
+      {
+        sha: 'aaa1111000', short: 'aaa1111', subject: 'Checkout sheet shows the totals · feat(s1): pronta', human: 'Checkout sheet shows the totals', tech: 'feat(s1): pronta',
+        when: '1h', author: 'R', lane: 0, refs: ['work/pronta'], isMerge: false, segs: [[0, 0]], chats: ['outra-id'], here: [],
+      },
+      {
+        sha: 'bbb2222000', short: 'bbb2222', subject: 'wip', human: null, tech: null,
+        when: '1d', author: 'R', lane: 1, refs: ['work/em-curso'], isMerge: false, segs: [[0, 0], [1, 0]], chats: [], here: ['outra-id'],
+      },
+      {
+        sha: 'abc1234000', short: 'abc1234', subject: 'base', human: null, tech: null,
+        when: '2h', author: 'R', lane: 0, refs: ['main'], isMerge: false, segs: [], chats: [], here: [],
+      },
     ],
   },
+  chats: [{ sessionId: 'outra-id', name: 'outra', emblem: '🧾', feature: 'Try the cache', branch: 'work/em-curso', status: 'busy', isSelf: false, color: 1 }],
   flutterflow: { available: true, active: 'main', open: [{ name: 'main', id: 'x', active: true, closed: false }], closedCount: 3, error: null, fetchedAt: '10:00', head: 'H' },
   sessionsTotal: 2,
   generatedAt: '10:00:00',
@@ -95,7 +105,7 @@ const SNAP: Snapshot = {
 }
 
 const seed = (lang: 'en' | 'pt') => (_: unknown, e: { key: string }, next: (e: never) => unknown) => {
-  if (e.key === 'snapshot') return { value: { value: { shape: 'snap-3', value: SNAP }, version: 1 } }
+  if (e.key === 'snapshot') return { value: { value: { shape: 'snap-4', value: SNAP }, version: 1 } }
   if (e.key === 'lang') return { value: { value: lang, version: 1 } }
   return next(e as never)
 }
@@ -135,7 +145,7 @@ test('shows the mission card mission-band left for an open conversation', async 
     ),
   }
   on('state.get', ((_: unknown, e: { key: string }, next: (e: never) => unknown) =>
-    e.key === 'snapshot' ? { value: { value: { shape: 'snap-3', value: withMission }, version: 1 } } : seed('en')(_, e, next)) as never)
+    e.key === 'snapshot' ? { value: { value: { shape: 'snap-4', value: withMission }, version: 1 } } : seed('en')(_, e, next)) as never)
 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
@@ -289,6 +299,77 @@ test('explaining the commits shows a headline and one line per commit', async ($
   expect(await until(() => ui.find({ type: 'Text', text: /A new checkout sheet/ }))).toBeTruthy()
   expect(await until(() => ui.find({ type: 'Text', text: /↳ Adds the sheet with totals/ }))).toBeTruthy()
   await ui.unmount()
+})
+
+const svgSource = async (ui: { find: (q: { type: string }) => Promise<{ props: Record<string, unknown> } | undefined> }) =>
+  String((await ui.find({ type: 'Svg' }))?.props.source ?? '')
+
+test('the graph leads with the plain-language title and marks the open conversations', async ($, on) => {
+  on('state.get', seed('en') as never)
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  expect(await ui.find({ type: 'Text', text: /Open conversations in this repository/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /outra — Try the cache · on work\/em-curso · busy/ })).toBeTruthy()
+  const svg = await svgSource(ui)
+  // The plain sentence in bold, the technical title on the line under it.
+  expect(svg).toContain('font-weight="600" fill="#7d8796">Checkout sheet shows the totals</text>')
+  expect(svg).toContain('>feat(s1): pronta</text>')
+  // A ring and an outlined emblem for the conversation that made the commit, a filled tag where it is now.
+  expect(svg).toContain('r="7.5" fill="none" stroke="#14a38b"')
+  expect(svg).toContain('>◀ 🧾 outra</text>')
+  expect((await ui.find({ key: 'titles' }))?.props.label).toBe('Plain-language titles (2)')
+  await ui.unmount()
+})
+
+test('plain-language titles: Claude Haiku writes them for the commits that have none', async ($, on) => {
+  on('state.get', seed('en') as never)
+  on('session.root', () => ({ value: '/repo' }) as never)
+  on('store.get', () => ({ value: null, version: 0 }) as never)
+  let kept: unknown = null
+  on('store.set', (_$, e) => {
+    kept = (e as { value: unknown }).value
+    return { value: undefined } as never
+  })
+  on('process.run', async (_$, e) => {
+    if (e.argv[0] === 'git') return ran('/repo/.git\n')
+    expect(e.argv).toContain('titles')
+    expect(e.argv).toContain('bbb2222000')
+    expect(e.argv).not.toContain('aaa1111000')
+    return ran({ ok: true, shas: ['bbb2222000', 'abc1234000'], context: '- bbb2222000: wip' })
+  })
+  on('model.complete', async () =>
+    ({ value: { isAnswered: true, text: JSON.stringify({ titles: [{ sha: 'bbb2222', text: 'Cache keeps the last search · fast' }] }), usage: { input_tokens: 1, output_tokens: 1 } } }) as never,
+  )
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  await ui.press({ key: 'titles' })
+  expect(await until(async () => ((await svgSource(ui)).includes('✦ Cache keeps the last search — fast') ? true : null))).toBe(true)
+  expect(await until(async () => kept)).toEqual({ bbb2222000: 'Cache keeps the last search — fast' })
+  expect((await ui.find({ key: 'titles' }))?.props.label).toBe('Plain-language titles (1)')
+  await ui.unmount()
+})
+
+const composeIn = async ($: never, on: never, isRepo: boolean) => {
+  const o = on as unknown as (event: string, hook: (...a: unknown[]) => unknown) => void
+  o('session.root', () => ({ value: '/repo' }))
+  o('process.run', async () => ({ value: { exitCode: isRepo ? 0 : 128, stdout: isRepo ? 'true\n' : '', stderr: '' } }))
+  o('prompt.compose', () => ({ sections: [{ id: 'core', text: 'core', scope: 'shared' }] }))
+  const composed = await ($ as unknown as { prompt: { compose: (i: unknown) => Promise<{ sections: { id: string; text: string }[] }> } }).prompt.compose({
+    model: 'claude-opus-5-5', promptModel: 'claude-opus-5-5', surfaces: ['vscode'], tools: ['Bash'], outputStyle: null, traits: [],
+  })
+  return composed.sections.find(x => x.id === 'my-merge-radar:commit-titles')
+}
+
+test('asks for commit titles that start in plain language, in a Git repository', async ($, on) => {
+  const section = await composeIn($ as never, on as never, true)
+  expect(section?.text).toContain(' · ')
+  expect(section?.text).toContain('plain-language sentence')
+})
+
+test('asks nothing about commits outside Git', async ($, on) => {
+  expect(await composeIn($ as never, on as never, false)).toBeUndefined()
+})
+
+test('asks nothing about commits when commitTitles is off', { options: { commitTitles: false } }, async ($, on) => {
+  expect(await composeIn($ as never, on as never, true)).toBeUndefined()
 })
 
 const startWith = async ($: never, on: never, isRepo: boolean) => {
