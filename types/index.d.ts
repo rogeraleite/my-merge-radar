@@ -14,6 +14,9 @@ export type Mission = {
 
 export type Session = {
   sessionId: string
+  /** Emoji no other open conversation has (mission-band's, else one the pane picks); "" in older snapshots. */
+  emoji?: string
+  /** The emoji + the conversation's title. */
   name: string
   status: string
   cwd: string | null
@@ -177,7 +180,9 @@ export type GraphRow = {
 /** An open Claude conversation in this repository, as the graph marks it. */
 export type Chat = {
   sessionId: string
+  /** The emoji + the conversation's title. */
   name: string
+  /** The conversation's identification emoji, unique among open conversations. */
   emblem: string
   feature: string
   branch: string | null

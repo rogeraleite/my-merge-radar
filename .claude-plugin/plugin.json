@@ -1,6 +1,6 @@
 {
   "name": "my-merge-radar",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A pane beside the Claude Code chat that shows a Git repository's branches like GitHub does, the Claude conversations working on each one and the commits they made, which branches are safe to merge into main or can be deleted, and a version-pulse report every 5 closed branches. It also asks Claude for commit titles that start in plain language.",
   "author": {
     "name": "rogeraleite"

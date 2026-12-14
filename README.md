@@ -29,9 +29,10 @@ Requirements: Git and Python 3 on the `PATH`. The FlutterFlow CLI is optional (s
 ## What the pane shows
 
 - A commit graph of `main` and the open branches, with fork and merge lines. Each commit reads first in plain language (see [Commit titles](#commit-titles)), with its technical title under it, and the graph marks the Claude conversations open in the repository:
-  - a legend lists them, each with a color, its mission-band emblem and feature when it has a card, and the branch it is on;
-  - a ring in the conversation's color around a commit's dot, and its emblem beside the commit, mark a commit that conversation made;
+  - a legend lists them, each with a color, its identification emoji, its feature when it has a mission-band card, and the branch it is on;
+  - a ring in the conversation's color around a commit's dot, and its emoji beside the commit, mark a commit that conversation made;
   - a filled tag in its color (`◀ 🧾 name`) marks the commit where it is now: the tip of its branch.
+- Every open conversation is named by an emoji no other open conversation has, then its title (`🦊 Fixing the login`), everywhere in the pane. mission-band picks the emoji and puts it in the conversation's real title; the pane applies the same rule (the first to take an emoji keeps it, a conversation asking for a taken one gets a free one), so conversations without mission-band are told apart too.
 - For each open branch, first what it is about:
   - the sprint's title and goal, when the project keeps a sprint `status.md` (the goal comes from its `## Goal` / `## Objective` / `## Objetivo` section, or the `plan.md` next to it), and the branch description set with `git branch --edit-description`;
   - the Claude conversations that worked on the branch, open or closed, with their titles, when they were last on it, and the first thing asked there. They come from the transcripts Claude Code keeps in `~/.claude/projects`, read locally;

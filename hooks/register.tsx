@@ -836,7 +836,7 @@ function missionRows(m: Mission, s: Strings, Text: ElementTable<'vscode'>['Text'
   return [
     <Text wrap="truncate-end">
       {'   '}
-      {m.emblem} <Text bold>{ref}{m.feature}</Text>
+      <Text bold>{ref}{m.feature}</Text>
       <Text dimColor> · {m.sprint} · </Text>
       {stale ? <Text color="warning">{s.missionStale}, {m.updatedAgo}</Text> : <Text dimColor>{m.updatedAgo}</Text>}
       {file ? <Text dimColor> · 📄 {file}</Text> : null}
@@ -886,8 +886,8 @@ function rowTexts(row: GraphRow, titles: Record<string, string>): { main: string
   return { main: row.subject, sub: '', written: false }
 }
 
-// The conversation's title without the emblem mission-band puts in front of it.
-const chatName = (c: Chat) => (c.emblem ? c.name.replace(c.emblem, '') : c.name).trim()
+// The conversation's title without its identification emoji (unique among open conversations).
+const chatName = (c: Chat) => (c.emblem && c.name.startsWith(c.emblem) ? c.name.slice(c.emblem.length) : c.name).trim()
 
 function chatsById(chats: Chat[]): Map<string, Chat> {
   return new Map(chats.map(c => [c.sessionId, c]))
@@ -1136,7 +1136,7 @@ export const register: Register = (on, options) => {
         {snap.base.sessions.map(x =>
           x.mission ? (
             <Box key={`m-base-${x.sessionId}`} flexDirection="column">
-              <Text dimColor>💬 {x.name}{x.isSelf ? s.thisOne : ''}</Text>
+              <Text dimColor>{x.name}{x.isSelf ? s.thisOne : ''}</Text>
               {missionRows(x.mission, s, Text)}
             </Box>
           ) : null,
@@ -1351,7 +1351,9 @@ export const register: Register = (on, options) => {
               {b.history.map(item => (
                 <Box key={`h-${b.name}-${item.sessionId}`} flexDirection="column">
                   <Text>
-                    💬 {item.title ?? item.name ?? item.sessionId.slice(0, 8)}
+                    {item.status !== 'closed' && item.name
+                      ? item.name
+                      : `💬 ${item.title ?? item.name ?? item.sessionId.slice(0, 8)}`}
                     {item.isSelf ? s.thisOne : ''}{' '}
                     <Text dimColor color={item.status === 'closed' ? undefined : 'warning'}>
                       — {historyState(item, s)}
@@ -1434,7 +1436,7 @@ export const register: Register = (on, options) => {
           {unlisted.map(x =>
             x.mission ? (
               <Box key={`m-${b.name}-${x.sessionId}`} flexDirection="column">
-                <Text dimColor>💬 {x.name}</Text>
+                <Text dimColor>{x.name}</Text>
                 {missionRows(x.mission, s, Text)}
               </Box>
             ) : null,

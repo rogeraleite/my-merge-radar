@@ -473,7 +473,82 @@ def mission_card(session_id):
     }
 
 
-def claude_sessions(roots, self_id):
+# ---------------------------------------------------------------- identification emoji
+#
+# Every open conversation, in any project, has an emoji no other open one has, and its title in the
+# pane is that emoji + its title. mission-band picks the emoji and puts it in the conversation's real
+# title (its hooks/emoji.ts holds the same rule: change one, change both). The pane applies the rule
+# again, so a conversation without mission-band, or two that picked at the same moment, still show
+# apart.
+#
+# Each open conversation claims an emoji, with when it started using it:
+#   1. ~/.claude/mission-band/emoji/<sessionId>.json, {emoji, since}, written by mission-band;
+#   2. else the emoji its name starts with, since nameSince (else startedAt);
+#   3. else none.
+# In order of that time (tie: sessionId) the first keeps it; one asking for a taken emoji, or for none,
+# gets the first free one of EMOJI_POOL from a place taken from its sessionId.
+
+EMOJI_POOL = [
+    "🦊", "🐙", "🦉", "🐝", "🦋", "🐢", "🐬", "🦄", "🍄", "🌵", "🌻", "🍉", "🍋", "🍒", "🥑", "🎈",
+    "🎯", "🎲", "🎸", "🎨", "🧩", "🪁", "🚀", "🛸", "⛵", "🚲", "🏰", "🗿", "🌋", "🌈", "⚡", "🔥",
+    "💎", "🔔", "📦", "🧲", "🔭", "🧪", "🪐", "🌙", "⭐", "🍀", "🌊", "🐳", "🦀", "🐞", "🦜", "🐧",
+    "🦒", "🦓", "🐘", "🦔", "🐌", "🍩", "🧁", "🍕", "🥨", "🧀", "🍓", "🫐", "🥥", "🎃", "🪴", "🌲",
+]
+EMOJI_DIR = os.path.join(HOME, ".claude", "mission-band", "emoji")
+
+
+def emoji_norm(e):
+    return (e or "").replace("\ufe0f", "").strip()
+
+
+def utf16_len(text):
+    return len(text.encode("utf-16-le")) // 2
+
+
+def leading_emoji(name):
+    """The emoji a title starts with: its first piece before a space, short, with no ASCII letter or
+    digit and some symbol in it. hooks/emoji.ts in mission-band has the same rule."""
+    token = (name or "").strip().split(" ")[0]
+    if not token or utf16_len(token) > 12 or re.search(r"[A-Za-z0-9]", token):
+        return ""
+    return token if any(ord(ch) >= 0x2190 for ch in token) else ""
+
+
+def strip_emoji(name):
+    e = leading_emoji(name)
+    return (name or "").strip()[len(e):].strip() if e else (name or "").strip()
+
+
+def chat_emojis(claims):
+    """claims: [(sessionId, emoji, since)] -> {sessionId: emoji}, no emoji twice."""
+    inf = float("inf")
+    order = sorted(claims, key=lambda c: (c[2] if c[1] else inf, c[0]))
+    taken, out = set(), {}
+    for sid, emoji, _ in order:
+        got = emoji if emoji and emoji_norm(emoji) not in taken else ""
+        if not got:
+            start = sum(ord(ch) for ch in sid) % len(EMOJI_POOL)
+            got = next((EMOJI_POOL[(start + i) % len(EMOJI_POOL)] for i in range(len(EMOJI_POOL))
+                        if emoji_norm(EMOJI_POOL[(start + i) % len(EMOJI_POOL)]) not in taken), EMOJI_POOL[start])
+        taken.add(emoji_norm(got))
+        out[sid] = got
+    return out
+
+
+def emoji_claim(data):
+    sid = data.get("sessionId") or ""
+    try:
+        c = json.load(open(os.path.join(EMOJI_DIR, f"{sid}.json"), encoding="utf-8"))
+        if isinstance(c, dict) and c.get("emoji") and isinstance(c.get("since"), (int, float)):
+            return sid, str(c["emoji"]), c["since"]
+    except (OSError, ValueError):
+        pass
+    since = data.get("nameSince") if isinstance(data.get("nameSince"), (int, float)) else data.get("startedAt")
+    return sid, leading_emoji(data.get("name") or ""), since if isinstance(since, (int, float)) else float("inf")
+
+
+def open_sessions():
+    """Every open Claude conversation on this machine, as its ~/.claude/sessions/<pid>.json says."""
     folder = os.path.join(HOME, ".claude", "sessions")
     found = []
     if not os.path.isdir(folder):
@@ -485,23 +560,37 @@ def claude_sessions(roots, self_id):
             data = json.load(open(os.path.join(folder, name), encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if not pid_alive(data.get("pid")):
-            continue
+        if isinstance(data, dict) and data.get("sessionId") and pid_alive(data.get("pid")):
+            found.append(data)
+    return found
+
+
+def claude_sessions(roots, self_id):
+    found = []
+    every = open_sessions()
+    emojis = chat_emojis([emoji_claim(d) for d in every])
+    for data in every:
         cwd = data.get("cwd")
         tail = transcript_tail(cwd, data.get("sessionId"))
         where = [cwd, tail.get("cwd")]
         if not any(under(p, r) for p in where if p for r in roots):
             continue  # a conversation about another project stays out
+        emoji = emojis.get(data.get("sessionId"), "")
+        title = strip_emoji(data.get("name") or "") or (data.get("sessionId") or "")[:8]
+        mission = mission_card(data.get("sessionId"))
+        if mission:
+            mission["emblem"] = emoji
         found.append({
             "sessionId": data.get("sessionId"),
-            "name": data.get("name") or (data.get("sessionId") or "")[:8],
+            "emoji": emoji,
+            "name": f"{emoji} {title}" if emoji else title,
             "status": data.get("status") or "unknown",
             "cwd": cwd,
             "lastCwd": tail.get("cwd"),
             "gitBranch": tail.get("gitBranch"),
             "lastAt": tail.get("at"),
             "isSelf": data.get("sessionId") == self_id,
-            "mission": mission_card(data.get("sessionId")),
+            "mission": mission,
         })
     return found
 
@@ -1186,7 +1275,7 @@ def chat_list(sessions):
     for i, s in enumerate(sorted(sessions, key=lambda x: x["sessionId"] or "")):
         m = s.get("mission") or {}
         chats.append({
-            "sessionId": s["sessionId"], "name": s["name"], "emblem": m.get("emblem") or "",
+            "sessionId": s["sessionId"], "name": s["name"], "emblem": s.get("emoji") or "",
             "feature": m.get("feature") or "", "branch": s.get("gitBranch"), "status": s["status"],
             "isSelf": s["isSelf"], "color": i,
         })
