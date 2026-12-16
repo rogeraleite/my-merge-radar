@@ -157,6 +157,8 @@ export type Branch = {
   notes: string[]
   safe: boolean
   triage: Triage | null
+  /** Merged branches only: the environments (publication keys) that already have it. */
+  publishedIn?: string[]
 }
 
 export type GraphRow = {
@@ -175,6 +177,27 @@ export type GraphRow = {
   refs: string[]
   isMerge: boolean
   segs: [number, number][]
+  /** Publications (by key) that run this commit. */
+  live?: string[]
+  /** The first environment does not have this commit yet. */
+  unpublished?: boolean
+}
+
+/** The commit an environment runs, or the newest version tag, as the repository records it. */
+export type Publication = {
+  key: 'pilot' | 'production' | 'staging' | 'version'
+  label: string
+  sha: string
+  short: string
+  image: string | null
+  source: 'ref' | 'commit' | 'version'
+  /** The ref's name, or the short hash of the commit that recorded the publication. */
+  by: string
+  when: string
+  /** Commits of the base it lacks, how many of them touch more than docs, and commits only it has. */
+  waiting: number
+  waitingCode: number
+  outside: number
 }
 
 /** An open Claude conversation in this repository, as the graph marks it. */
@@ -212,6 +235,7 @@ export type Snapshot = {
   merged: Branch[]
   graph: { rows: GraphRow[]; lanes: number }
   chats: Chat[]
+  publications?: Publication[]
   flutterflow: FlutterFlow | null
   sessionsTotal: number
   generatedAt: string

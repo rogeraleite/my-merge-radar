@@ -320,6 +320,45 @@ test('the graph leads with the plain-language title and marks the open conversat
   await ui.unmount()
 })
 
+test('marks the commit each publication runs and what is not published yet', async ($, on) => {
+  const pub = { image: null, outside: 0, waitingCode: 1, when: '3 hours ago' }
+  const published: Snapshot = {
+    ...SNAP,
+    publications: [
+      { ...pub, key: 'pilot', label: 'Pilot', sha: 'abc1234000', short: 'abc1234', image: 'main-abc1234', source: 'commit', by: 'fff0000', waiting: 2 },
+      { ...pub, key: 'version', label: 'v1.0.0', sha: 'old0000', short: 'old0000', source: 'version', by: 'v1.0.0', waiting: 9 },
+    ],
+    graph: {
+      ...SNAP.graph,
+      rows: SNAP.graph.rows.map(r => ({ ...r, live: r.short === 'abc1234' ? ['pilot'] : [], unpublished: r.short !== 'abc1234' })),
+    },
+    merged: [
+      { ...SNAP.branches[0]!, name: 'feat/in', merged: true, publishedIn: ['pilot'] },
+      { ...SNAP.branches[0]!, name: 'feat/waiting', merged: true, publishedIn: [] },
+    ],
+  }
+  on('state.get', ((_: unknown, e: { key: string }, next: (e: never) => unknown) =>
+    e.key === 'snapshot' ? { value: { value: { shape: 'snap-4', value: published }, version: 1 } } : seed('en')(_, e, next)) as never)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  const pilot = (await ui.find({ type: 'Text', text: /🚀 Pilot · main-abc1234/ }))?.text ?? ''
+  expect(pilot).toContain('2 commit(s) of main not there yet, 1 beyond docs')
+  expect(pilot).toContain('recorded in fff0000')
+  expect(pilot).not.toContain('further down')
+  expect((await ui.find({ type: 'Text', text: /🏷 v1\.0\.0/ }))?.text).toContain('further down than this graph goes')
+  const svg = await svgSource(ui)
+  expect(svg).toContain('>🚀 Pilot</text>')
+  expect(svg.split('fill="#f59e0b"').length - 1).toBe(2)
+  await ui.press({ key: 'merged' })
+  expect((await ui.find({ type: 'Text', text: /✓ feat\/in/ }))?.text).toContain('🚀 in Pilot')
+  expect((await ui.find({ type: 'Text', text: /✓ feat\/waiting/ }))?.text).toContain('⏳ not in Pilot yet')
+  await ui.unmount()
+
+  const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await term.find({ type: 'Text', text: /abc1234 \[🚀 Pilot\] \(main\)/ })).toBeTruthy()
+  await term.unmount()
+})
+
 test('plain-language titles: Claude Haiku writes them for the commits that have none', async ($, on) => {
   on('state.get', seed('en') as never)
   on('session.root', () => ({ value: '/repo' }) as never)

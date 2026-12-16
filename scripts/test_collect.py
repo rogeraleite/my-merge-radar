@@ -1,0 +1,72 @@
+"""python3 -m unittest scripts/test_collect.py"""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import collect  # noqa: E402
+
+
+class Publications(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.git("init", "-q", "-b", "main")
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *args],
+            cwd=self.root, check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, subject, path="app.txt"):
+        full = os.path.join(self.root, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "a", encoding="utf-8") as fh:
+            fh.write(subject + "\n")
+        self.git("add", path)
+        self.git("commit", "-qm", subject)
+        return self.git("rev-parse", "HEAD")
+
+    def pubs(self):
+        return {p["key"]: p for p in collect.publications(self.root, "main")}
+
+    def test_none_recorded(self):
+        self.commit("feat: pilot screen")
+        self.assertEqual(self.pubs(), {})
+
+    def test_newest_commit_that_records_it(self):
+        old = self.commit("feat: one")
+        self.commit(f"docs: pilot published with image main-{old[:7]}", "docs/log.md")
+        live = self.commit("feat: two")
+        self.commit(f"Tela nova já está no piloto · docs: pilot published with image main-{live[:7]}", "docs/log.md")
+        new = self.commit("feat: three")
+        self.commit(f"docs: pilot not published yet, main-{new[:7]} waits", "docs/log.md")
+        pilot = self.pubs()["pilot"]
+        self.assertEqual((pilot["sha"], pilot["image"]), (live, f"main-{live[:7]}"))
+        self.assertEqual((pilot["waiting"], pilot["waitingCode"], pilot["outside"]), (3, 1, 0))
+
+        rows = collect.graph(self.root, "main", [], {})["rows"]
+        collect.mark_publications(self.root, rows, [pilot])
+        self.assertEqual([r["sha"] for r in rows if r["live"]], [live])
+        self.assertEqual([r["unpublished"] for r in rows], [True, True, True, False, False, False])
+
+    def test_a_hash_that_is_no_commit_is_ignored(self):
+        self.commit("docs: production deployed with image main-1234567")
+        self.assertEqual(self.pubs(), {})
+
+    def test_a_ref_wins_and_the_version_tag_is_listed(self):
+        one = self.commit("feat: one")
+        self.git("tag", "deploy/production")
+        self.git("tag", "v1.0.0")
+        two = self.commit("feat: two")
+        self.commit(f"docs: production published with image main-{two[:7]}")
+        pubs = self.pubs()
+        self.assertEqual((pubs["production"]["sha"], pubs["production"]["by"]), (one, "deploy/production"))
+        self.assertEqual((pubs["version"]["label"], pubs["version"]["sha"]), ("v1.0.0", one))
+
+
+if __name__ == "__main__":
+    unittest.main()

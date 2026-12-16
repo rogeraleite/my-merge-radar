@@ -12,6 +12,7 @@ import type {
   Lang,
   Ledger,
   Mission,
+  Publication,
   Session,
   Snapshot,
   Summary,
@@ -59,6 +60,12 @@ const LANE_COLORS = ['#4f8fe6', '#d9822b', '#3fa46a', '#b566d6', '#d24f5a', '#2a
 // One color per open conversation, apart from the lanes' so a chat's ring does not read as a branch.
 const CHAT_COLORS = ['#e0489a', '#14a38b', '#f08c00', '#6f5bd6', '#3d8fd1', '#9c6b2f', '#c2410c', '#0f9fb3']
 const chatColor = (c: Chat) => CHAT_COLORS[c.color % CHAT_COLORS.length]
+// Publications: an environment's tag, the version's, and the bar beside commits not published yet.
+const PUB_COLOR = '#15803d'
+const VERSION_COLOR = '#5b6675'
+const UNPUBLISHED_COLOR = '#f59e0b'
+const pubColor = (p: Publication) => (p.source === 'version' ? VERSION_COLOR : PUB_COLOR)
+const pubName = (p: Publication) => `${p.source === 'version' ? '🏷' : '🚀'} ${p.label}`
 const TITLES_PER_PRESS = 40
 
 const STRINGS = {
@@ -99,6 +106,14 @@ const STRINGS = {
     graphAlt: (n: number, b: string) => `Graph of ${n} commits of ${b} and the open branches`,
     chatsTitle: 'Open conversations in this repository:',
     chatsKey: 'ring on a dot = commit that conversation made · filled tag = where it is now · ✦ = title written by Claude Haiku',
+    pubWaiting: (n: number, code: number, b: string) =>
+      n === 0 ? `has everything in ${b}` : `${n} commit(s) of ${b} not there yet, ${code} beyond docs`,
+    pubOutside: (n: number, b: string) => `⚠ ${n} commit(s) outside ${b}`,
+    pubBy: (source: string, by: string) => (source === 'ref' ? `from ${by}` : `recorded in ${by}`),
+    pubBelow: 'further down than this graph goes',
+    pubKey: (env: string) => `orange bar on the left = not in ${env} yet`,
+    pubIn: (envs: string) => ` · 🚀 in ${envs}`,
+    pubNotIn: (envs: string) => ` · ⏳ not in ${envs} yet`,
     thisChat: 'this one',
     onBranch: (b: string) => `on ${b}`,
     titlesButton: (n: number) => `Plain-language titles (${n})`,
@@ -313,6 +328,14 @@ const STRINGS = {
     graphAlt: (n: number, b: string) => `Gráfico de ${n} commits da ${b} e das frentes em aberto`,
     chatsTitle: 'Chats abertos neste repositório:',
     chatsKey: 'anel na bolinha = commit feito por aquele chat · etiqueta cheia = onde ele está agora · ✦ = título escrito pelo Claude Haiku',
+    pubWaiting: (n: number, code: number, b: string) =>
+      n === 0 ? `tem tudo o que está na ${b}` : `${n} commit(s) da ${b} ainda fora, ${code} além de documentação`,
+    pubOutside: (n: number, b: string) => `⚠ ${n} commit(s) fora da ${b}`,
+    pubBy: (source: string, by: string) => (source === 'ref' ? `segundo ${by}` : `registrado em ${by}`),
+    pubBelow: 'mais abaixo do que este gráfico alcança',
+    pubKey: (env: string) => `barra laranja à esquerda = ainda não está em: ${env}`,
+    pubIn: (envs: string) => ` · 🚀 em: ${envs}`,
+    pubNotIn: (envs: string) => ` · ⏳ ainda não está em: ${envs}`,
     thisChat: 'este chat',
     onBranch: (b: string) => `na ${b}`,
     titlesButton: (n: number) => `Títulos humanos (${n})`,
@@ -934,7 +957,7 @@ function cut(text: string, n: number): string {
   return text.length > n ? `${text.slice(0, n - 1)}…` : text
 }
 
-type GraphMarks = { titles: Record<string, string>; chats: Chat[] }
+type GraphMarks = { titles: Record<string, string>; chats: Chat[]; pubs?: Publication[] }
 
 // What a row reads first: the plain-language half of its subject, else a title Claude Haiku wrote
 // (marked ✦), else the subject itself; then the technical rest under it.
@@ -952,12 +975,14 @@ function chatsById(chats: Chat[]): Map<string, Chat> {
   return new Map(chats.map(c => [c.sessionId, c]))
 }
 
+const pubsOf = (row: GraphRow, marks: GraphMarks) => (marks.pubs ?? []).filter(p => row.live?.includes(p.key))
+
 // Text widths in the SVG are estimates: an emoji counts as two characters.
 const textW = (text: string, per: number) => [...text].reduce((n, ch) => n + (ch.codePointAt(0)! > 0x2400 ? 2 : 1), 0) * per
 
 function graphSvg(rows: GraphRow[], lanes: number, marks: GraphMarks = { titles: {}, chats: [] }): string {
   const laneW = 14
-  const left = 10
+  const left = 14
   const textX = left + Math.max(lanes, 1) * laneW + 10
   const width = 780
   const byId = chatsById(marks.chats)
@@ -991,6 +1016,9 @@ function graphSvg(rows: GraphRow[], lanes: number, marks: GraphMarks = { titles:
   rows.forEach((row, r) => {
     const cx = x(row.lane)
     const cy = ys[r] ?? 0
+    if (row.unpublished) {
+      parts.push(`<rect x="0" y="${cy - 11}" width="3" height="${heights[r] ?? 22}" fill="${UNPUBLISHED_COLOR}"/>`)
+    }
     const makers = row.chats.map(id => byId.get(id)).filter((c): c is Chat => !!c)
     // One ring per open conversation that made the commit, the first innermost.
     makers.forEach((c, i) => {
@@ -1004,6 +1032,14 @@ function graphSvg(rows: GraphRow[], lanes: number, marks: GraphMarks = { titles:
     let tx = textX
     parts.push(`<text x="${tx}" y="${cy + 4}" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#8a94a3">${esc(row.short)}</text>`)
     tx += 58
+    // What runs this commit: the environment or the version, before the branch names.
+    for (const p of pubsOf(row, marks)) {
+      const label = pubName(p)
+      const w = textW(label, 6.4) + 12
+      parts.push(`<rect x="${tx}" y="${cy - 8}" width="${w}" height="16" rx="3" fill="${pubColor(p)}"/>`)
+      parts.push(`<text x="${tx + 5}" y="${cy + 4}" ${sans} font-size="11" font-weight="700" fill="#ffffff">${esc(label)}</text>`)
+      tx += w + 6
+    }
     for (const ref of row.refs) {
       const label = cut(ref, 34)
       const w = textW(label, 6.4) + 10
@@ -1047,7 +1083,10 @@ function graphSvg(rows: GraphRow[], lanes: number, marks: GraphMarks = { titles:
 function graphText(rows: GraphRow[], lanes: number, marks: GraphMarks = { titles: {}, chats: [] }): string[] {
   const byId = chatsById(marks.chats)
   const lines: string[] = []
+  const hasBar = rows.some(r => r.unpublished)
   for (const row of rows) {
+    const bar = hasBar ? (row.unpublished ? '▌' : ' ') : ''
+    const live = pubsOf(row, marks).map(p => ` [${pubName(p)}]`).join('')
     const cells: string[] = []
     const active = new Set<number>()
     for (const [a] of row.segs) active.add(a)
@@ -1065,10 +1104,10 @@ function graphText(rows: GraphRow[], lanes: number, marks: GraphMarks = { titles
       .filter(Boolean)
       .join('')
     const t = rowTexts(row, marks.titles)
-    lines.push(`${cells.join(' ')}  ${row.short}${refs}${here} ${made ? `[${made}] ` : ''}${t.written ? '✦ ' : ''}${t.main}`)
+    lines.push(`${bar}${cells.join(' ')}  ${row.short}${live}${refs}${here} ${made ? `[${made}] ` : ''}${t.written ? '✦ ' : ''}${t.main}`)
     if (t.sub) {
       const rail = cells.map(c => (c === '●' || c === '◎' ? '│' : c)).join(' ')
-      lines.push(`${rail}           ${t.sub}`)
+      lines.push(`${bar}${rail}           ${t.sub}`)
     }
   }
   return lines
@@ -1108,7 +1147,8 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const table = $.ui.resolve(e)
     const { Box, Text, Button, Code, Input } = table
-    const Svg = 'Svg' in table ? table.Svg : undefined
+    // The terminal draws an Svg as an empty Box: there the graph is text.
+    const Svg = e.surface !== 'terminal' && 'Svg' in table ? table.Svg : undefined
     const s = STRINGS[await read($, langAtom)]
     const snap = await read($, snapshot)
     const v = await read($, view)
@@ -1300,7 +1340,31 @@ export const register: Register = (on, options) => {
 
     const rows = snap.graph.rows.slice(0, 60)
     const chats = snap.chats ?? []
-    const marks = { titles: titles.done, chats }
+    const pubs = snap.publications ?? []
+    const marks = { titles: titles.done, chats, pubs }
+    const env = pubs.find(p => p.source !== 'version')
+    const published = pubs.length > 0 && (
+      <Box flexDirection="column">
+        {pubs.map(p => (
+          <Text key={`pub-${p.key}`} wrap="wrap">
+            <Text bold color={pubColor(p) as `#${string}`}>{pubName(p)}</Text>
+            {` · ${p.image ?? p.short} · ${p.when} · ${s.pubWaiting(p.waiting, p.waitingCode, base)}`}
+            {p.outside > 0 && <Text color="warning">{` · ${s.pubOutside(p.outside, base)}`}</Text>}
+            <Text dimColor>
+              {p.source === 'version' ? '' : ` · ${s.pubBy(p.source, p.by)}`}
+              {v.showGraph && !rows.some(r => r.live?.includes(p.key)) ? ` · ${s.pubBelow}` : ''}
+            </Text>
+          </Text>
+        ))}
+        {v.showGraph && env && rows.some(r => r.unpublished) && <Text dimColor>{`  ${s.pubKey(env.label)}`}</Text>}
+      </Box>
+    )
+    const envs = pubs.filter(p => p.source !== 'version')
+    const publishedIn = (b: Branch) => {
+      const inside = envs.filter(p => b.publishedIn?.includes(p.key)).map(p => p.label)
+      const missing = envs.filter(p => !b.publishedIn?.includes(p.key)).map(p => p.label)
+      return `${inside.length ? s.pubIn(inside.join(', ')) : ''}${missing.length ? s.pubNotIn(missing.join(', ')) : ''}`
+    }
     const missing = untitled(rows, titles.done).length
     const graph = v.showGraph && rows.length > 0 && (
       <Box flexDirection="column">
@@ -1628,6 +1692,7 @@ export const register: Register = (on, options) => {
         {problem && <Text color="error">{problem}</Text>}
         {header}
         {pulse}
+        {published}
         {graph}
         {snap.branches.length === 0 && <Text dimColor>{s.noneOpen(base)}</Text>}
         {snap.branches.map(card)}
@@ -1645,6 +1710,7 @@ export const register: Register = (on, options) => {
                   <Text dimColor>
                     ✓ {b.name} · {b.when}
                     {b.behind ? s.behindShort(b.behind) : ''}
+                    {publishedIn(b)}
                     {b.worktree ? s.worktreeLeft : ''}
                     {b.sessions.length ? s.stillOpen(b.sessions.map(x => x.name).join(', ')) : ''}
                   </Text>

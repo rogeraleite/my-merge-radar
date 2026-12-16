@@ -33,6 +33,7 @@ Requirements: Git and Python 3 on the `PATH`. The FlutterFlow CLI is optional (s
   - a ring in the conversation's color around a commit's dot, and its emoji beside the commit, mark a commit that conversation made;
   - a filled tag in its color (`◀ 🧾 name`) marks the commit where it is now: the tip of its branch.
 - Every open conversation is named by an emoji no other open conversation has, then its title (`🦊 Fixing the login`), everywhere in the pane. mission-band picks the emoji and puts it in the conversation's real title; the pane applies the same rule (the first to take an emoji keeps it, a conversation asking for a taken one gets a free one), so conversations without mission-band are told apart too.
+- Where the project is published, when the repository records it (see [Publications](#publications)): a line for each environment with how many commits of `main` it does not have yet, a `🚀 Pilot` tag on the commit it runs, and an orange bar beside the commits it lacks. Branches already merged say whether they are in it.
 - For each open branch, first what it is about:
   - the sprint's title and goal, when the project keeps a sprint `status.md` (the goal comes from its `## Goal` / `## Objective` / `## Objetivo` section, or the `plan.md` next to it), and the branch description set with `git branch --edit-description`;
   - the Claude conversations that worked on the branch, open or closed, with their titles, when they were last on it, and the first thing asked there. They come from the transcripts Claude Code keeps in `~/.claude/projects`, read locally;
@@ -84,6 +85,21 @@ Pressing it gathers the facts (each epic's sprint goal, commits and changed file
 - `version-pulse/index.html`: the list of pulses.
 
 Each pulse page carries `<meta name="version-pulse" content="n=…;base=<sha>;at=…">`. The pane reads it to number the next pulse and to start the next window at that commit. The pulse number is the pulse's own: the pane never changes the project's `VERSION`, `CHANGELOG` or tags.
+
+## Publications
+
+The graph marks the commit that each environment (pilot, production, staging) runs. The pane reads it from the repository, with nothing to configure, from the first of these it finds for each environment:
+
+1. a tag or branch named after it: `pilot`, `production`, `prod`, `staging`, also with a prefix (`deploy/production`, `origin/prod`) or in Portuguese (`piloto`, `produção`, `homologação`);
+2. the newest commit of `main` whose title names the environment, says it was published or deployed (`publicado` and `no ar` work too) and gives the published commit's hash, alone or at the end of an image name:
+
+```
+docs: pilot published with image main-dddbb43
+```
+
+The newest version tag in `main` (`v1.2.3`) is marked too, as `🏷 v1.2.3`.
+
+This is what the repository records, not a check of the server: a publication or a rollback that nobody recorded does not show. With more than one environment, the orange bar follows the first of pilot, production and staging. "Beyond docs" leaves out the commits that change only `docs/` or Markdown files.
 
 ## Commit titles
 
@@ -202,7 +218,7 @@ To find the conversations of each branch, the collector reads the transcripts of
 
 ## Em português
 
-Painel ao lado do chat do Claude Code que mostra as branches de um repositório Git como o GitHub, as conversas do Claude trabalhando em cada uma e o que é seguro mergear na `main`. Ele também pede a toda conversa do Claude que comece o título de cada commit com uma frase em linguagem humana, seguida de ` · ` e do título técnico de sempre; o gráfico mostra a frase em destaque e marca, com cor e emblema, qual chat aberto fez cada commit e onde cada um está agora. Quando o que você pediu fica pronto, a conversa termina com um cartão dizendo que pode ser fechada; com a opção `chatClosing` em `push`, ela antes faz commit, merge na `main` e push. Instale com `/plugin install my-merge-radar --marketplace rogeraleite/my-merge-radar` e abra com `/my-merge-radar`. O painel segue o idioma do Claude Code; para fixar em português, ponha a opção `language` em `pt`.
+Painel ao lado do chat do Claude Code que mostra as branches de um repositório Git como o GitHub, as conversas do Claude trabalhando em cada uma e o que é seguro mergear na `main`. Ele também pede a toda conversa do Claude que comece o título de cada commit com uma frase em linguagem humana, seguida de ` · ` e do título técnico de sempre; o gráfico mostra a frase em destaque e marca, com cor e emblema, qual chat aberto fez cada commit e onde cada um está agora. Quando o repositório registra a publicação (tag ou branch `piloto`/`production`, ou um commit como `docs: pilot published with image main-abc1234`), o gráfico marca com 🚀 o commit que está no ar e, com uma barra laranja, o que ainda não foi publicado. Quando o que você pediu fica pronto, a conversa termina com um cartão dizendo que pode ser fechada; com a opção `chatClosing` em `push`, ela antes faz commit, merge na `main` e push. Instale com `/plugin install my-merge-radar --marketplace rogeraleite/my-merge-radar` e abra com `/my-merge-radar`. O painel segue o idioma do Claude Code; para fixar em português, ponha a opção `language` em `pt`.
 
 ## License
 

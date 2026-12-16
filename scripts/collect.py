@@ -69,6 +69,9 @@ MSG = {
         "tri_worktree": "Has a worktree: remove the worktree before deleting the branch",
         "tri_partial": "{n} of its {total} commit(s) are already in {base}",
         "tri_self": "This conversation is on it",
+        "env_pilot": "Pilot",
+        "env_production": "Production",
+        "env_staging": "Staging",
     },
     "pt": {
         "not_repo": "{cwd} não é um repositório Git.",
@@ -104,6 +107,9 @@ MSG = {
         "tri_worktree": "Tem worktree: remova a worktree antes de apagar a branch",
         "tri_partial": "{n} de {total} commit(s) dela já estão na {base}",
         "tri_self": "Esta conversa está nela",
+        "env_pilot": "Piloto",
+        "env_production": "Produção",
+        "env_staging": "Homologação",
     },
 }
 
@@ -1227,6 +1233,86 @@ def flutterflow(main_root, ttl):
     return info
 
 
+# ---------------------------------------------------------------- publications
+#
+# Which commit each environment runs, as the repository itself records it (nothing is asked to a
+# server). For each environment, the first of:
+#   1. a tag or branch named after it: `pilot`, `production`, `deploy/staging`, `origin/prod`...
+#   2. the newest commit of the base whose title says it was published and names the published
+#      commit: "docs: pilot published with image main-dddbb43".
+# The newest version tag in the base (v1.2.3) is listed too.
+
+ENVIRONMENTS = {
+    "pilot": r"pilot|piloto",
+    "production": r"production|produção|producao|prod",
+    "staging": r"staging|homologação|homologacao",
+}
+PUBLISHED_RE = re.compile(r"\b(published|deployed|publicad[oa]|implantad[oa]|no ar)\b", re.I)
+NOT_PUBLISHED_RE = re.compile(
+    r"\b(?:not|não|nao)\s+(?:\w+\s+)?(?:published|deployed|publicad[oa]|implantad[oa])\b", re.I)
+IMAGE_RE = re.compile(r"(?<![0-9A-Za-z])((?:[\w.]+-)*)([0-9a-f]{7,40})(?![0-9A-Za-z])")
+VERSION_TAG = re.compile(r"v?\d+\.\d+(?:\.\d+)?")
+PUBLISH_LOG = 2000
+
+
+def commit_of(root, name):
+    return git_out(root, "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}")
+
+
+def publications(root, base):
+    found = {}
+    refs = git_out(root, "for-each-ref", "--format=%(refname)\x1f%(refname:short)",
+                   "refs/tags", "refs/heads", "refs/remotes")
+    for line in refs.splitlines():
+        full, _, short = line.partition("\x1f")
+        for key, words in ENVIRONMENTS.items():
+            if key not in found and short != base and re.fullmatch(rf"(?:{words})", full.rsplit("/", 1)[-1], re.I):
+                sha = commit_of(root, full)
+                if sha:
+                    found[key] = {"sha": sha, "image": None, "source": "ref", "by": short,
+                                  "when": git_out(root, "log", "-1", "--format=%cr", sha)}
+    for line in git_out(root, "log", f"-n{PUBLISH_LOG}", "--format=%h\x1f%cr\x1f%s", base).splitlines():
+        if len(found) == len(ENVIRONMENTS):
+            break
+        short, when, subject = (line.split("\x1f", 2) + ["", ""])[:3]
+        if not PUBLISHED_RE.search(subject) or NOT_PUBLISHED_RE.search(subject):
+            continue
+        for key, words in ENVIRONMENTS.items():
+            if key in found or not re.search(rf"\b(?:{words})\b", subject, re.I):
+                continue
+            for prefix, token in IMAGE_RE.findall(subject):
+                sha = commit_of(root, token)
+                if sha:
+                    found[key] = {"sha": sha, "image": prefix + token if prefix else None,
+                                  "source": "commit", "by": short, "when": when}
+                    break
+    items = [dict(found[k], key=k, label=t(f"env_{k}")) for k in ENVIRONMENTS if k in found]
+    for tag in git_out(root, "tag", "--merged", base, "--sort=-creatordate").splitlines():
+        if VERSION_TAG.fullmatch(tag):
+            sha = commit_of(root, f"refs/tags/{tag}")
+            items.append({"key": "version", "label": tag, "sha": sha, "image": None, "source": "version", "by": tag,
+                          "when": git_out(root, "log", "-1", "--format=%cr", sha)})
+            break
+    for p in items:
+        p["short"] = git_out(root, "rev-parse", "--short", p["sha"])
+        counts = git_out(root, "rev-list", "--left-right", "--count", f"{base}...{p['sha']}").split()
+        # waiting: commits of the base it does not have yet; outside: commits it has that the base does not.
+        p["waiting"], p["outside"] = (int(counts[0]), int(counts[1])) if len(counts) == 2 else (0, 0)
+        code = git_out(root, "rev-list", "--count", "--no-merges", f"{p['sha']}..{base}", "--",
+                       ".", ":(exclude)docs", ":(exclude,glob)**/*.md")
+        p["waitingCode"] = int(code) if code.isdigit() else p["waiting"]
+    return items
+
+
+def mark_publications(root, rows, pubs):
+    """Which publications sit on each commit of the graph, and which commits the first environment lacks."""
+    env = next((p for p in pubs if p["source"] != "version"), None)
+    has = set(git_out(root, "rev-list", env["sha"]).splitlines()) if env else set()
+    for row in rows:
+        row["live"] = [p["key"] for p in pubs if p["sha"] == row["sha"]]
+        row["unpublished"] = bool(env) and row["sha"] not in has
+
+
 # ---------------------------------------------------------------- graph
 
 # A commit title in the radar's format starts with a plain-language sentence, then " · " and the
@@ -1462,8 +1548,13 @@ def snapshot(cwd, self_id, ff_ttl, ledger=None):
     claimed = {s["sessionId"] for b in active for s in b["sessions"]}
     now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     new_ledger = update_ledger(root, base, ledger, active, now_iso)
-    the_graph = graph(root, base, graph_refs, labels)
+    pubs = publications(root, base)
+    # A publication made from outside the base still gets its line in the graph.
+    the_graph = graph(root, base, graph_refs + [p["sha"] for p in pubs if p["outside"]], labels)
     mark_chats(root, the_graph["rows"], sessions, commits_by_session)
+    mark_publications(root, the_graph["rows"], pubs)
+    for item in merged:
+        item["publishedIn"] = [p["key"] for p in pubs if p["source"] != "version" and is_ancestor(root, item["name"], p["sha"])]
 
     return {
         "ok": True,
@@ -1479,6 +1570,7 @@ def snapshot(cwd, self_id, ff_ttl, ledger=None):
         "merged": merged,
         "graph": the_graph,
         "chats": chat_list(sessions),
+        "publications": pubs,
         "flutterflow": flutterflow(root, ff_ttl),
         "sessionsTotal": len(sessions),
         "generatedAt": time.strftime("%H:%M:%S"),
