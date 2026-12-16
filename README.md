@@ -101,6 +101,33 @@ For commits that have no sentence (older ones, or ones written by hand), the **P
 
 The collector reads it from the transcripts Claude Code keeps in `~/.claude/projects`: a Bash call that ran `git commit`, and the hashes its output showed. A hash counts when it is git's own `[branch abc1234]` line, or when the commit's subject is in the command; a subject found in a commit command also names the commit after a rebase changed its hash. Only open conversations are marked.
 
+## Closing a chat
+
+In a Git repository, the mod also asks every Claude conversation to say when it can be closed. When what you asked for is delivered and checked, its last message ends with a card:
+
+> # ✅ 🦊 YOU CAN CLOSE THIS CHAT
+>
+> **Fixing the login**: the login accepts the new password on the first try.
+>
+> | | |
+> |---|---|
+> | 💾 **Commit** | `abc1234` Login accepts the new password on the first try |
+> | ☁️ **Push** | `main` on GitHub, checked |
+> | 🧪 **Tests** | 12 of the login, 0 failures |
+> | 🚀 **Published** | no |
+>
+> **For later:** publish.
+
+While something still depends on the chat, the card says **⏳ DO NOT CLOSE THIS CHAT YET**, with what is missing and what it needs from you. The emoji is the one mission-band gave the chat; without mission-band there is none.
+
+The `chatClosing` option, in `/plugin`, sets how far it goes:
+
+- `card` (default): only the card. It does not authorize a commit, a merge or a push.
+- `push`: before the card, Claude commits the conversation's files, merges its branch into `main`, deletes the branch and its worktree, and pushes `main`, without asking. It never forces a push, deploys or tags, and it stops to ask when a push to `main` would deploy, when the remote diverged or on a conflict that is not obvious.
+- `off`: nothing.
+
+The project's own instructions win where they say otherwise. This is a request in the system prompt, so Claude follows it; the mod does not run these Git commands itself.
+
 ## Buttons
 
 - **Plain-language titles**: see [Commit titles](#commit-titles).
@@ -167,7 +194,7 @@ When a conversation leaves a card in `~/.claude/mission-band/sessions/<session i
 
 ## What it changes
 
-Besides the pane, the mod adds one section to Claude's system prompt in Git repositories: the request for plain-language commit titles above (off with `commitTitles`). It does not rewrite commands or commit messages.
+Besides the pane, the mod adds two sections to Claude's system prompt in Git repositories: the request for plain-language commit titles (off with `commitTitles`) and the one for the [closing card](#closing-a-chat) (`chatClosing`). It does not rewrite commands or commit messages. With `chatClosing` set to `push`, Claude commits, merges and pushes at the end of a chat without asking.
 
 The collector (`scripts/collect.py`) only reads. Deleting a branch happens only through the two-press button above, and the pulse report is written by Claude, after you send the request. The collector's one side effect is `git merge-tree`, which writes loose objects into the Git object store without touching any branch, index or file. The FlutterFlow CLI runs in a temporary folder, never inside your repository.
 
@@ -175,7 +202,7 @@ To find the conversations of each branch, the collector reads the transcripts of
 
 ## Em português
 
-Painel ao lado do chat do Claude Code que mostra as branches de um repositório Git como o GitHub, as conversas do Claude trabalhando em cada uma e o que é seguro mergear na `main`. Ele também pede a toda conversa do Claude que comece o título de cada commit com uma frase em linguagem humana, seguida de ` · ` e do título técnico de sempre; o gráfico mostra a frase em destaque e marca, com cor e emblema, qual chat aberto fez cada commit e onde cada um está agora. Instale com `/plugin install my-merge-radar --marketplace rogeraleite/my-merge-radar` e abra com `/my-merge-radar`. O painel segue o idioma do Claude Code; para fixar em português, ponha a opção `language` em `pt`.
+Painel ao lado do chat do Claude Code que mostra as branches de um repositório Git como o GitHub, as conversas do Claude trabalhando em cada uma e o que é seguro mergear na `main`. Ele também pede a toda conversa do Claude que comece o título de cada commit com uma frase em linguagem humana, seguida de ` · ` e do título técnico de sempre; o gráfico mostra a frase em destaque e marca, com cor e emblema, qual chat aberto fez cada commit e onde cada um está agora. Quando o que você pediu fica pronto, a conversa termina com um cartão dizendo que pode ser fechada; com a opção `chatClosing` em `push`, ela antes faz commit, merge na `main` e push. Instale com `/plugin install my-merge-radar --marketplace rogeraleite/my-merge-radar` e abra com `/my-merge-radar`. O painel segue o idioma do Claude Code; para fixar em português, ponha a opção `language` em `pt`.
 
 ## License
 

@@ -118,6 +118,35 @@ const STRINGS = {
       'uses, with its type, scope, IDs and hashes. No "·" inside the plain sentence. Write the sentence in the language ' +
       "of the project's commits. When the project prescribes a commit title format, this sentence goes before it and the " +
       'technical part follows that format.',
+    closing: (push: boolean) =>
+      [
+        "Closing the chat (asked by the user's My Merge Radar pane). When everything the user asked for in this " +
+          'conversation is delivered and verified, close it without waiting to be asked. Skip this if you are a subagent, or ' +
+          "if the conversation changed no files. The project's own instructions win wherever they say otherwise.",
+        push
+          ? '1. Commit only the files this conversation changed; never include, discard or alter the work of another session.\n' +
+            '2. If this conversation has its own branch or worktree, merge it into the main branch, then delete the branch and ' +
+            'the folder, unless the user asked to keep them.\n' +
+            '3. Fetch and push the main branch, never with force. The user turned on the option that authorizes this push; it ' +
+            'does not authorize a deploy, a release or a tag. Before pushing, check whether a push to main deploys or ' +
+            'publishes (CI workflows, hosting); if it does or you cannot tell, if the remote diverged, or on a conflict that ' +
+            'is not obvious, stop and ask. With no remote, skip the push and say so.\n' +
+            '4. Check that the remote has the commit, and look at git status, the branches and the worktrees.'
+          : 'This does not authorize a commit, merge or push: do those only when the user or the project allows it, and list ' +
+            'as pending what was not done. Check git status, the branches, the worktrees and whether the remote has the commits.',
+        'Then end your last message with a card, after everything else, in Markdown: a horizontal rule; the heading ' +
+          '"# ✅ <chat emoji> YOU CAN CLOSE THIS CHAT"; a line with the chat title in bold and what changed for whoever uses ' +
+          'the product; a two-column table with an empty header and the rows 💾 **Commit** (hash and plain-language title), ' +
+          '🔀 **Merge**, ☁️ **Push** (and commits of other conversations that went along), 🧪 **Tests** (what ran and its ' +
+          'result), 🚀 **Published** (where, or "no") and 🧹 **Leftovers** (none, or what is left and whose it is); a line ' +
+          '"**For later:**" with what is pending; a horizontal rule. Leave out rows that do not apply.',
+        'Use that card only when nothing depends on this conversation any more: no unanswered question, running process or ' +
+          'pending fix, and no uncommitted or unpushed work of this conversation. If something does and you are ending your ' +
+          'turn, the heading is "# ⏳ <chat emoji> DO NOT CLOSE THIS CHAT YET", followed by "**Missing:**" and "**I need from ' +
+          'you:**". Never put in the card something you did not check.',
+        'The chat emoji is the one the mission_update tool reports for this chat; without that tool, leave it out. Write the ' +
+          "card in the user's language, in plain words.",
+      ].join('\n\n'),
     lastCommit: (w: string) => ` · last commit ${w}`,
     safe: (b: string) => `✓ Safe to merge into ${b}`,
     unsafe: (n: number) => `⛔ Do not merge yet (${n} blocker(s))`,
@@ -303,6 +332,36 @@ const STRINGS = {
       'usa, com tipo, escopo, IDs e hashes. Sem "·" dentro da frase humana. Escreva a frase no idioma dos commits do ' +
       'projeto. Quando o projeto prescreve um formato de título de commit, a frase vem antes dele e a parte técnica segue ' +
       'esse formato.',
+    closing: (push: boolean) =>
+      [
+        'Encerramento do chat (pedido do painel Radar de merge do usuário). Quando tudo o que o usuário pediu nesta conversa ' +
+          'estiver entregue e verificado, encerre sem esperar que ele peça. Ignore esta seção se você for um subagente ou se a ' +
+          'conversa não alterou arquivos. As instruções do próprio projeto vencem onde disserem outra coisa.',
+        push
+          ? '1. Faça commit somente dos arquivos que esta conversa alterou; nunca inclua, descarte nem altere o trabalho de ' +
+            'outra sessão.\n' +
+            '2. Se esta conversa tem branch ou worktree próprias, faça o merge na branch principal e só então apague a branch ' +
+            'e a pasta, exceto se o usuário pediu para manter.\n' +
+            '3. Faça fetch e push da branch principal, nunca com force. O usuário ligou a opção que autoriza esse push; ela não ' +
+            'autoriza deploy, release nem tag. Antes, confira se um push na main publica ou faz deploy (workflows de CI, ' +
+            'hospedagem); se publicar ou não der para saber, se o remoto divergiu ou se houver conflito que não seja óbvio, ' +
+            'pare e pergunte. Sem remoto, pule o push e avise.\n' +
+            '4. Confirme que o remoto tem o commit e veja o git status, as branches e as worktrees.'
+          : 'Isto não autoriza commit, merge nem push: faça-os só quando o usuário ou o projeto permitir, e liste como pendente ' +
+            'o que não foi feito. Veja o git status, as branches, as worktrees e se o remoto tem os commits.',
+        'Depois, termine a última mensagem com um cartão, após todo o resto, em Markdown: uma linha horizontal; o título ' +
+          '"# ✅ <emoji do chat> PODE FECHAR ESTE CHAT"; uma linha com o título do chat em negrito e o que mudou para quem usa ' +
+          'o produto; uma tabela de duas colunas, com cabeçalho vazio, e as linhas 💾 **Commit** (hash e frase humana), ' +
+          '🔀 **Merge**, ☁️ **Push** (e commits de outras conversas que foram junto), 🧪 **Testes** (o que rodou e o ' +
+          'resultado), 🚀 **Publicado** (onde, ou "não") e 🧹 **Sobras** (nenhuma, ou o que ficou e de quem é); uma linha ' +
+          '"**Fica para depois:**" com as pendências; uma linha horizontal. Omita as linhas que não se aplicam.',
+        'Use esse cartão somente se nada mais depender desta conversa: nenhuma pergunta sem resposta, processo em andamento ' +
+          'ou correção pendente, e nenhum trabalho desta conversa sem commit ou sem push. Se algo depender e você for encerrar ' +
+          'o turno, o título é "# ⏳ <emoji do chat> AINDA NÃO FECHE ESTE CHAT", seguido de "**Falta:**" e "**Preciso de ' +
+          'você:**". Nunca escreva no cartão algo que você não conferiu.',
+        'O emoji do chat é o que a ferramenta mission_update informa para este chat; sem essa ferramenta, omita-o. Escreva o ' +
+          'cartão no idioma do usuário, em linguagem simples.',
+      ].join('\n\n'),
     lastCommit: (w: string) => ` · último commit ${w}`,
     safe: (b: string) => `✓ Seguro para merge na ${b}`,
     unsafe: (n: number) => `⛔ Não mergear agora (${n} bloqueio(s))`,
@@ -1024,14 +1083,21 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // Asks every conversation in a Git repository for commit titles that start in plain language.
+  // Asks every conversation in a Git repository for commit titles that start in plain language, and to
+  // say with a card when the chat can be closed.
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
-    if (options.commitTitles === false) return composed
+    const titles = options.commitTitles !== false
+    const closing = options.chatClosing ?? 'card'
+    if (!titles && closing === 'off') return composed
     inGit ??= isRepo($)
     if (!(await inGit)) return composed
-    const text = STRINGS[await read($, langAtom)].commitPolicy
-    return { sections: [...composed.sections, { id: 'my-merge-radar:commit-titles', text, scope: 'session' as const }] }
+    const s = STRINGS[await read($, langAtom)]
+    const added = [
+      ...(titles ? [{ id: 'my-merge-radar:commit-titles', text: s.commitPolicy, scope: 'session' as const }] : []),
+      ...(closing === 'off' ? [] : [{ id: 'my-merge-radar:chat-closing', text: s.closing(closing === 'push'), scope: 'session' as const }]),
+    ]
+    return { sections: [...composed.sections, ...added] }
   })
 
   on('command.run', { command: 'my-merge-radar' }, async $ => {

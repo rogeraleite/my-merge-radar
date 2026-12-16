@@ -347,7 +347,7 @@ test('plain-language titles: Claude Haiku writes them for the commits that have 
   await ui.unmount()
 })
 
-const composeIn = async ($: never, on: never, isRepo: boolean) => {
+const composeIn = async ($: never, on: never, isRepo: boolean, id = 'commit-titles') => {
   const o = on as unknown as (event: string, hook: (...a: unknown[]) => unknown) => void
   o('session.root', () => ({ value: '/repo' }))
   o('process.run', async () => ({ value: { exitCode: isRepo ? 0 : 128, stdout: isRepo ? 'true\n' : '', stderr: '' } }))
@@ -355,7 +355,7 @@ const composeIn = async ($: never, on: never, isRepo: boolean) => {
   const composed = await ($ as unknown as { prompt: { compose: (i: unknown) => Promise<{ sections: { id: string; text: string }[] }> } }).prompt.compose({
     model: 'claude-opus-5-5', promptModel: 'claude-opus-5-5', surfaces: ['vscode'], tools: ['Bash'], outputStyle: null, traits: [],
   })
-  return composed.sections.find(x => x.id === 'my-merge-radar:commit-titles')
+  return composed.sections.find(x => x.id === `my-merge-radar:${id}`)
 }
 
 test('asks for commit titles that start in plain language, in a Git repository', async ($, on) => {
@@ -370,6 +370,32 @@ test('asks nothing about commits outside Git', async ($, on) => {
 
 test('asks nothing about commits when commitTitles is off', { options: { commitTitles: false } }, async ($, on) => {
   expect(await composeIn($ as never, on as never, true)).toBeUndefined()
+})
+
+test('asks for the closing card, without authorizing a push, by default', async ($, on) => {
+  const section = await composeIn($ as never, on as never, true, 'chat-closing')
+  expect(section?.text).toContain('YOU CAN CLOSE THIS CHAT')
+  expect(section?.text).toContain('does not authorize a commit, merge or push')
+  expect(section?.text).not.toContain('Fetch and push')
+})
+
+test('chatClosing push also asks for the commit, merge and push, but never a deploy', { options: { chatClosing: 'push' } }, async ($, on) => {
+  const section = await composeIn($ as never, on as never, true, 'chat-closing')
+  expect(section?.text).toContain('Fetch and push the main branch, never with force')
+  expect(section?.text).toContain('does not authorize a deploy')
+  expect(section?.text).toContain('YOU CAN CLOSE THIS CHAT')
+})
+
+test('asks for no closing card when chatClosing is off', { options: { chatClosing: 'off' } }, async ($, on) => {
+  expect(await composeIn($ as never, on as never, true, 'chat-closing')).toBeUndefined()
+})
+
+test('the closing card does not depend on commitTitles', { options: { commitTitles: false } }, async ($, on) => {
+  expect(await composeIn($ as never, on as never, true, 'chat-closing')).toBeTruthy()
+})
+
+test('asks for no closing card outside Git', async ($, on) => {
+  expect(await composeIn($ as never, on as never, false, 'chat-closing')).toBeUndefined()
 })
 
 const startWith = async ($: never, on: never, isRepo: boolean) => {
