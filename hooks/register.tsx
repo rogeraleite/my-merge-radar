@@ -153,12 +153,18 @@ const STRINGS = {
           '"# ✅ <chat emoji> YOU CAN CLOSE THIS CHAT"; a line with the chat title in bold and what changed for whoever uses ' +
           'the product; a two-column table with an empty header and the rows 💾 **Commit** (hash and plain-language title), ' +
           '🔀 **Merge**, ☁️ **Push** (and commits of other conversations that went along), 🧪 **Tests** (what ran and its ' +
-          'result), 🚀 **Published** (where, or "no") and 🧹 **Leftovers** (none, or what is left and whose it is); a line ' +
-          '"**For later:**" with what is pending; a horizontal rule. Leave out rows that do not apply.',
+          'result), 🚀 **Published** (where, or "no") and 🧹 **Leftovers** (none, or what is left and whose it is); then your ' +
+          'recommendations for moving the project forward, each item with one short reason: a line "🧭 **Next step:**" with ' +
+          'the one thing you recommend doing next and what it unlocks, a line "⏸️ **Can wait:**" with what is pending but ' +
+          'can wait, and until when or what, and a line "🗑️ **Can drop:**" with what is not worth doing any more; a ' +
+          'horizontal rule. Leave out rows and lines that do not apply.',
         'Use that card only when nothing depends on this conversation any more: no unanswered question, running process or ' +
           'pending fix, and no uncommitted or unpushed work of this conversation. If something does and you are ending your ' +
-          'turn, the heading is "# ⏳ <chat emoji> DO NOT CLOSE THIS CHAT YET", followed by "**Missing:**" and "**I need from ' +
-          'you:**". Never put in the card something you did not check.',
+          'turn, the heading is "# ⏳ <chat emoji> DO NOT CLOSE THIS CHAT YET", followed by "**Missing:**", "**I need from ' +
+          'you:**" and "🧭 **Next step:**" with what you recommend. Never put in the card something you did not check.',
+        'Base the recommendations on what you saw in this conversation and in the project (its backlog, plan, sprint or ' +
+          'TODO files): never invent work. Prefer what moves the project toward its goal over polish, and say plainly ' +
+          'when something is not worth doing.',
         'The chat emoji is the one the mission_update tool reports for this chat; without that tool, leave it out. Write the ' +
           "card in the user's language, in plain words.",
       ].join('\n\n'),
@@ -376,12 +382,18 @@ const STRINGS = {
           '"# ✅ <emoji do chat> PODE FECHAR ESTE CHAT"; uma linha com o título do chat em negrito e o que mudou para quem usa ' +
           'o produto; uma tabela de duas colunas, com cabeçalho vazio, e as linhas 💾 **Commit** (hash e frase humana), ' +
           '🔀 **Merge**, ☁️ **Push** (e commits de outras conversas que foram junto), 🧪 **Testes** (o que rodou e o ' +
-          'resultado), 🚀 **Publicado** (onde, ou "não") e 🧹 **Sobras** (nenhuma, ou o que ficou e de quem é); uma linha ' +
-          '"**Fica para depois:**" com as pendências; uma linha horizontal. Omita as linhas que não se aplicam.',
+          'resultado), 🚀 **Publicado** (onde, ou "não") e 🧹 **Sobras** (nenhuma, ou o que ficou e de quem é); depois, ' +
+          'suas recomendações para o projeto avançar, cada item com um motivo curto: uma linha "🧭 **Próximo passo:**" com ' +
+          'a única coisa que você recomenda fazer em seguida e o que ela destrava, uma linha "⏸️ **Pode esperar:**" com o ' +
+          'que está pendente mas pode esperar, e até quando ou o quê, e uma linha "🗑️ **Pode deixar para lá:**" com o que ' +
+          'não vale mais a pena fazer; uma linha horizontal. Omita as linhas que não se aplicam.',
         'Use esse cartão somente se nada mais depender desta conversa: nenhuma pergunta sem resposta, processo em andamento ' +
           'ou correção pendente, e nenhum trabalho desta conversa sem commit ou sem push. Se algo depender e você for encerrar ' +
-          'o turno, o título é "# ⏳ <emoji do chat> AINDA NÃO FECHE ESTE CHAT", seguido de "**Falta:**" e "**Preciso de ' +
-          'você:**". Nunca escreva no cartão algo que você não conferiu.',
+          'o turno, o título é "# ⏳ <emoji do chat> AINDA NÃO FECHE ESTE CHAT", seguido de "**Falta:**", "**Preciso de ' +
+          'você:**" e "🧭 **Próximo passo:**" com o que você recomenda. Nunca escreva no cartão algo que você não conferiu.',
+        'Baseie as recomendações no que você viu nesta conversa e no projeto (backlog, plano, sprint ou arquivos de ' +
+          'pendências): nunca invente trabalho. Prefira o que leva o projeto ao objetivo em vez de acabamento, e diga com ' +
+          'clareza quando algo não vale a pena.',
         'O emoji do chat é o que a ferramenta mission_update informa para este chat; sem essa ferramenta, omita-o. Escreva o ' +
           'cartão no idioma do usuário, em linguagem simples.',
       ].join('\n\n'),

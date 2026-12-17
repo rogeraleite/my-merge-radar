@@ -132,9 +132,13 @@ In a Git repository, the mod also asks every Claude conversation to say when it 
 > | 🧪 **Tests** | 12 of the login, 0 failures |
 > | 🚀 **Published** | no |
 >
-> **For later:** publish.
+> 🧭 **Next step:** publish, so the users who reported the bug get the fix.
+> ⏸️ **Can wait:** the password-strength hint, until the new sign-up screen.
+> 🗑️ **Can drop:** the old login test page, nobody uses it.
 
-While something still depends on the chat, the card says **⏳ DO NOT CLOSE THIS CHAT YET**, with what is missing and what it needs from you. The emoji is the one mission-band gave the chat; without mission-band there is none.
+The last lines are Claude's recommendations for moving the project forward: the one next step, what can wait and what is not worth doing any more, each with a short reason, based on the conversation and the project's backlog or plan.
+
+While something still depends on the chat, the card says **⏳ DO NOT CLOSE THIS CHAT YET**, with what is missing, what it needs from you and the recommended next step. The emoji is the one mission-band gave the chat; without mission-band there is none.
 
 The `chatClosing` option, in `/plugin`, sets how far it goes:
 

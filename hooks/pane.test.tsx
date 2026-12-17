@@ -418,6 +418,14 @@ test('asks for the closing card, without authorizing a push, by default', async 
   expect(section?.text).not.toContain('Fetch and push')
 })
 
+test('the closing card recommends the next step, what can wait and what can be dropped', async ($, on) => {
+  const section = await composeIn($ as never, on as never, true, 'chat-closing')
+  expect(section?.text).toContain('🧭 **Next step:**')
+  expect(section?.text).toContain('⏸️ **Can wait:**')
+  expect(section?.text).toContain('🗑️ **Can drop:**')
+  expect(section?.text).toContain('never invent work')
+})
+
 test('chatClosing push also asks for the commit, merge and push, but never a deploy', { options: { chatClosing: 'push' } }, async ($, on) => {
   const section = await composeIn($ as never, on as never, true, 'chat-closing')
   expect(section?.text).toContain('Fetch and push the main branch, never with force')
