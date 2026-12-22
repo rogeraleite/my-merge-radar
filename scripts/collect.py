@@ -1247,9 +1247,11 @@ ENVIRONMENTS = {
     "production": r"production|produção|producao|prod",
     "staging": r"staging|homologação|homologacao",
 }
-PUBLISHED_RE = re.compile(r"\b(published|deployed|publicad[oa]|implantad[oa]|no ar)\b", re.I)
+PUBLISHED_RE = re.compile(
+    r"\b(published|deployed|publicad[oa]|publica[çc][ãa]o|implantad[oa]|implanta[çc][ãa]o|no ar)\b", re.I)
 NOT_PUBLISHED_RE = re.compile(
-    r"\b(?:not|não|nao)\s+(?:\w+\s+)?(?:published|deployed|publicad[oa]|implantad[oa])\b", re.I)
+    r"\b(?:(?:not|não|nao)\s+(?:\w+\s+)?(?:published|deployed|publicad[oa]|implantad[oa])"
+    r"|sem\s+(?:publica[çc][ãa]o|implanta[çc][ãa]o))\b", re.I)
 IMAGE_RE = re.compile(r"(?<![0-9A-Za-z])((?:[\w.]+-)*)([0-9a-f]{7,40})(?![0-9A-Za-z])")
 VERSION_TAG = re.compile(r"v?\d+\.\d+(?:\.\d+)?")
 PUBLISH_LOG = 2000

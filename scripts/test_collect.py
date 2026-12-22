@@ -53,6 +53,14 @@ class Publications(unittest.TestCase):
         self.assertEqual([r["sha"] for r in rows if r["live"]], [live])
         self.assertEqual([r["unpublished"] for r in rows], [True, True, True, False, False, False])
 
+    def test_the_noun_publicacao_records_it_too(self):
+        live = self.commit("feat: one")
+        self.commit(f"Piloto recebe a tela nova · docs(delivery): publicação main-{live[:7]} (release v92)", "docs/log.md")
+        later = self.commit("feat: two")
+        self.commit(f"Tela pronta no piloto · docs: sem publicação de main-{later[:7]}", "docs/log.md")
+        pilot = self.pubs()["pilot"]
+        self.assertEqual((pilot["sha"], pilot["image"]), (live, f"main-{live[:7]}"))
+
     def test_a_hash_that_is_no_commit_is_ignored(self):
         self.commit("docs: production deployed with image main-1234567")
         self.assertEqual(self.pubs(), {})

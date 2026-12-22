@@ -91,7 +91,7 @@ Each pulse page carries `<meta name="version-pulse" content="n=…;base=<sha>;at
 The graph marks the commit that each environment (pilot, production, staging) runs. The pane reads it from the repository, with nothing to configure, from the first of these it finds for each environment:
 
 1. a tag or branch named after it: `pilot`, `production`, `prod`, `staging`, also with a prefix (`deploy/production`, `origin/prod`) or in Portuguese (`piloto`, `produção`, `homologação`);
-2. the newest commit of `main` whose title names the environment, says it was published or deployed (`publicado` and `no ar` work too) and gives the published commit's hash, alone or at the end of an image name:
+2. the newest commit of `main` whose title names the environment, says it was published or deployed (`publicado`, `publicação` and `no ar` work too; `sem publicação` does not count) and gives the published commit's hash, alone or at the end of an image name:
 
 ```
 docs: pilot published with image main-dddbb43
