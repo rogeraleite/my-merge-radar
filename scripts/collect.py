@@ -1261,6 +1261,20 @@ def commit_of(root, name):
     return git_out(root, "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}")
 
 
+def published_environment(subject):
+    """The environment a publishing title records: the one named nearest to the word that says it was
+    published. "Piloto já só tem os modos Rascunho e Produção · docs: pilot published..." records the
+    pilot only; "Produção" there is a mode of the product, not where it was published."""
+    marks = [m.start() for m in PUBLISHED_RE.finditer(subject)]
+    best = None
+    for key, words in ENVIRONMENTS.items():
+        for m in re.finditer(rf"\b(?:{words})\b", subject, re.I):
+            gap = min(abs(m.start() - p) for p in marks)
+            if best is None or gap < best[0]:
+                best = (gap, key)
+    return best[1] if best else None
+
+
 def publications(root, base):
     found = {}
     refs = git_out(root, "for-each-ref", "--format=%(refname)\x1f%(refname:short)",
@@ -1279,15 +1293,15 @@ def publications(root, base):
         short, when, subject = (line.split("\x1f", 2) + ["", ""])[:3]
         if not PUBLISHED_RE.search(subject) or NOT_PUBLISHED_RE.search(subject):
             continue
-        for key, words in ENVIRONMENTS.items():
-            if key in found or not re.search(rf"\b(?:{words})\b", subject, re.I):
-                continue
-            for prefix, token in IMAGE_RE.findall(subject):
-                sha = commit_of(root, token)
-                if sha:
-                    found[key] = {"sha": sha, "image": prefix + token if prefix else None,
-                                  "source": "commit", "by": short, "when": when}
-                    break
+        key = published_environment(subject)
+        if not key or key in found:
+            continue
+        for prefix, token in IMAGE_RE.findall(subject):
+            sha = commit_of(root, token)
+            if sha:
+                found[key] = {"sha": sha, "image": prefix + token if prefix else None,
+                              "source": "commit", "by": short, "when": when}
+                break
     items = [dict(found[k], key=k, label=t(f"env_{k}")) for k in ENVIRONMENTS if k in found]
     for tag in git_out(root, "tag", "--merged", base, "--sort=-creatordate").splitlines():
         if VERSION_TAG.fullmatch(tag):

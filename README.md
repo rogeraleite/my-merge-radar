@@ -97,6 +97,8 @@ The graph marks the commit that each environment (pilot, production, staging) ru
 docs: pilot published with image main-dddbb43
 ```
 
+A title records one environment: the one named nearest to the word that says it was published, so `Pilot only has the Draft and Production modes · docs: pilot published with image main-dddbb43` marks the pilot, not production.
+
 The newest version tag in `main` (`v1.2.3`) is marked too, as `🏷 v1.2.3`.
 
 This is what the repository records, not a check of the server: a publication or a rollback that nobody recorded does not show. With more than one environment, the orange bar follows the first of pilot, production and staging. "Beyond docs" leaves out the commits that change only `docs/` or Markdown files.

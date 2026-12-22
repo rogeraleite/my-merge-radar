@@ -61,6 +61,14 @@ class Publications(unittest.TestCase):
         pilot = self.pubs()["pilot"]
         self.assertEqual((pilot["sha"], pilot["image"]), (live, f"main-{live[:7]}"))
 
+    def test_an_environment_named_only_in_passing_is_not_published(self):
+        live = self.commit("feat: one")
+        self.commit(f"Piloto já só tem os modos Rascunho e Produção · docs: pilot published with image main-{live[:7]}",
+                    "docs/log.md")
+        pubs = self.pubs()
+        self.assertEqual(pubs["pilot"]["sha"], live)
+        self.assertNotIn("production", pubs)
+
     def test_a_hash_that_is_no_commit_is_ignored(self):
         self.commit("docs: production deployed with image main-1234567")
         self.assertEqual(self.pubs(), {})
