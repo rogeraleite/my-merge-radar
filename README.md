@@ -167,7 +167,19 @@ The project's own instructions win where they say otherwise. This is a request i
 
 ## Language
 
-The pane speaks English and Portuguese. The `language` option is `auto` by default: it follows Claude Code's `language` setting, then the system locale (`LC_ALL`, `LC_MESSAGES`, `LANG`). Set it to `en` or `pt` to choose one, from the plugin's options in `/plugin`.
+The mod speaks English and Portuguese: the pane, the mission band, the relative dates (git writes them only in English; in Portuguese the collector turns "41 minutes ago" into "há 41 minutos"), and what it asks of Claude in the system prompt and in the `mission_update` tool. English is the default.
+
+To switch, set the `language` option in `/plugin` (the plugin's options), or from a shell:
+
+```sh
+echo '{"language":"pt"}' | claude plugin configure my-merge-radar@roger-mods --values-stdin
+```
+
+- `en`: English (the default);
+- `pt`: Portuguese;
+- `auto`: Claude Code's `language` setting, then the system locale (`LC_ALL`, `LC_MESSAGES`, `LANG`).
+
+A chat reads the option when it starts: run `/reload-plugins`, or open a new chat, after changing it. The band's title command follows the language: `/title` in English, `/titulo` in Portuguese.
 
 ## Opening by itself
 
@@ -228,7 +240,7 @@ To find the conversations of each branch, the collector reads the transcripts of
 
 ## Em português
 
-Painel ao lado do chat do Claude Code que mostra as branches de um repositório Git como o GitHub, as conversas do Claude trabalhando em cada uma e o que é seguro mergear na `main`. Ele também pede a toda conversa do Claude que comece o título de cada commit com uma frase em linguagem humana, seguida de ` · ` e do título técnico de sempre; o gráfico mostra a frase em destaque e marca, com cor e emblema, qual chat aberto fez cada commit e onde cada um está agora. Quando o repositório registra a publicação (tag ou branch `piloto`/`production`, ou um commit como `docs: pilot published with image main-abc1234`), o gráfico marca com 🚀 o commit que está no ar e, com uma barra laranja, o que ainda não foi publicado. Quando o que você pediu fica pronto, a conversa termina com um cartão dizendo que pode ser fechada; com a opção `chatClosing` em `push`, ela antes faz commit, merge na `main` e push. Instale com `/plugin install my-merge-radar --marketplace rogeraleite/my-merge-radar` e abra com `/my-merge-radar`. O painel segue o idioma do Claude Code; para fixar em português, ponha a opção `language` em `pt`.
+Painel ao lado do chat do Claude Code que mostra as branches de um repositório Git como o GitHub, as conversas do Claude trabalhando em cada uma e o que é seguro mergear na `main`. Ele também pede a toda conversa do Claude que comece o título de cada commit com uma frase em linguagem humana, seguida de ` · ` e do título técnico de sempre; o gráfico mostra a frase em destaque e marca, com cor e emblema, qual chat aberto fez cada commit e onde cada um está agora. Quando o repositório registra a publicação (tag ou branch `piloto`/`production`, ou um commit como `docs: pilot published with image main-abc1234`), o gráfico marca com 🚀 o commit que está no ar e, com uma barra laranja, o que ainda não foi publicado. Quando o que você pediu fica pronto, a conversa termina com um cartão dizendo que pode ser fechada; com a opção `chatClosing` em `push`, ela antes faz commit, merge na `main` e push. Instale com `/plugin install my-merge-radar --marketplace rogeraleite/my-merge-radar` e abra com `/my-merge-radar`. O mod fala inglês por padrão; para usá-lo em português (painel, faixa da missão, datas e o que ele pede ao Claude), ponha a opção `language` em `pt` em `/plugin`, ou `echo '{"language":"pt"}' | claude plugin configure my-merge-radar@roger-mods --values-stdin`, e rode `/reload-plugins`. Em `auto`, segue o idioma do Claude Code e depois o do sistema.
 
 ## License
 
@@ -241,7 +253,7 @@ A band above the prompt of every chat with the chat's mission, outlined in the c
 - First line: the emoji and the chat's title in plain language, whole, then ✏️ and 📡 Radar.
 - Second line: done/total, one square per story (□ to do, ◧ in progress, ■ done, ▨ blocked), then the summary cut with …. Pressing (or hovering) a square shows the story it stands for; pressing the summary opens the rest: the technical name, the sprint, how long ago it was updated, the source file, the whole summary and what is being done now.
 - Claude fills it with the tool `mission_update` (`mcp__my-merge-radar__mission_update`) when a piece of work has several steps, and updates it whenever a story changes.
-- The title: Claude suggests one; press ✏️ or type `/titulo <your title>` to set yours, which always wins. Empty, it goes back to the suggested one. The title also becomes the chat's name, led by its emoji, which no other open chat has.
+- The title: Claude suggests one; press ✏️ or type `/title <your title>` (`/titulo` in Portuguese) to set yours, which always wins. Empty, it goes back to the suggested one. The title also becomes the chat's name, led by its emoji, which no other open chat has.
 - Every prompt, tool, permission request, question and stop, the chat records what it is doing and since when in `~/.claude/mission-band/activity/<session id>.json`, which the agents strip at the top of the pane shows for every open chat. The mission card goes to `~/.claude/mission-band/sessions/`, the emoji to `~/.claude/mission-band/emoji/` (the folder keeps its old name, so the chats still running mission-band and this mod read each other).
 
 To tie the band to the project's plan, create `.claude/mission-band.json` at the repository root: `{ "sources": ["docs/plan.md", "docs/plans/"] }` (an item ending in `/` stands for the `.md` files in that folder). With sources declared, a mission needs a `ref` (an ID found in a source, or `—`) and may cite `source` (a file among them, with an anchor); the band refuses an ID or a file outside them.

@@ -23,7 +23,7 @@ import type {
 } from '../types'
 
 import { bandSection, bandStart, registerBand } from './band'
-import { CHAT_COLORS } from './shared'
+import { CHAT_COLORS, optionLang } from './shared'
 
 const PANE = 'my-merge-radar'
 const REFRESH_MS = 60_000
@@ -34,9 +34,10 @@ const view = atom(
   { expanded: [], msgFor: null, showGraph: true, showMerged: false, diff: null, confirmDelete: null, showEpics: false } as View,
   { shape: 'view-2' },
 )
+// The language the pane and the band speak, as session.start resolved it; band.tsx reads the same key.
+const langAtom = atom({ plugin: 'my-merge-radar', key: 'lang' } as const, 'en' as Lang)
 const busy = atom({ plugin: 'my-merge-radar', key: 'busy' } as const, null)
 const error = atom({ plugin: 'my-merge-radar', key: 'error' } as const, null)
-const langAtom = atom({ plugin: 'my-merge-radar', key: 'lang' } as const, 'en')
 // The graph commit whose card is open, by full hash.
 const openCommit = atom({ plugin: 'my-merge-radar', key: 'openCommit' } as const, null)
 // The open chat whose card is open in the agents strip, by session id.
@@ -611,9 +612,11 @@ function isPortuguese(value: unknown): boolean {
   return typeof value === 'string' && /^(pt|portug)/i.test(value.trim())
 }
 
-// The `language` option wins; on `auto`, Claude Code's own `language` setting, then the locale.
+// The `language` option wins (English by default); on `auto`, Claude Code's own `language` setting,
+// then the locale.
 async function resolveLang($: EngineInterface, option: unknown): Promise<Lang> {
-  if (option === 'pt' || option === 'en') return option
+  const chosen = optionLang(option ?? 'en')
+  if (chosen) return chosen
   const setting = await $.settings.read({ key: 'language' }).catch(() => undefined)
   if (typeof setting === 'string' && setting.trim()) return isPortuguese(setting) ? 'pt' : 'en'
   const locale =
@@ -1210,9 +1213,9 @@ export const register: Register = (on, options) => {
   // The mission band above the prompt (once its own mod, mission-band).
   registerBand(on, options)
   on('session.start', async ($, e, next) => {
-    await bandStart($).catch(() => undefined)
     const lang = await resolveLang($, options.language)
     await update($, langAtom, () => lang)
+    await bandStart($, lang).catch(() => undefined)
     await $.command.register({ name: 'my-merge-radar', description: STRINGS[lang].commandDescription })
     if (options.autoOpen !== false) void openIfRepo($)
     return next(e)

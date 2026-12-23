@@ -144,6 +144,25 @@ def git_out(cwd, *args):
     return out.strip() if code == 0 else ""
 
 
+# Git writes relative dates only in English ("41 minutes ago", "2 years, 3 months ago"), whatever the locale.
+GIT_UNITS_PT = {"second": ("segundo", "segundos"), "minute": ("minuto", "minutos"), "hour": ("hora", "horas"),
+                "day": ("dia", "dias"), "week": ("semana", "semanas"), "month": ("mês", "meses"),
+                "year": ("ano", "anos")}
+GIT_WHEN = re.compile(r"(\d+) (second|minute|hour|day|week|month|year)s?")
+
+
+def when_text(text):
+    """A relative date from git, in the pane's language: '41 minutes ago' / 'há 41 minutos'."""
+    if LANG != "pt" or not text:
+        return text
+    if text.strip() == "in the future":
+        return "no futuro"
+    parts = GIT_WHEN.findall(text)
+    if not parts or not text.rstrip().endswith("ago"):
+        return text
+    return "há " + " e ".join(f"{n} {GIT_UNITS_PT[u][0 if n == '1' else 1]}" for n, u in parts)
+
+
 def under(path, root):
     if not path or not root:
         return False
@@ -196,7 +215,7 @@ def list_branches(root, base):
         full, short, sha, date, rel, upstream, track = (line.split("\x1f") + [""] * 7)[:7]
         if full.endswith("/HEAD") or full.count("/") < 2:
             continue
-        item = {"name": short, "sha": sha, "date": date, "when": rel, "upstream": upstream, "track": track}
+        item = {"name": short, "sha": sha, "date": date, "when": when_text(rel), "upstream": upstream, "track": track}
         (local if full.startswith("refs/heads/") else remote).append(item)
     local_names = {b["name"] for b in local}
     remote_only = []
@@ -1288,7 +1307,7 @@ def publications(root, base):
                 sha = commit_of(root, full)
                 if sha:
                     found[key] = {"sha": sha, "image": None, "source": "ref", "by": short,
-                                  "when": git_out(root, "log", "-1", "--format=%cr", sha)}
+                                  "when": when_text(git_out(root, "log", "-1", "--format=%cr", sha))}
     for line in git_out(root, "log", f"-n{PUBLISH_LOG}", "--format=%h\x1f%cr\x1f%s", base).splitlines():
         if len(found) == len(ENVIRONMENTS):
             break
@@ -1302,14 +1321,14 @@ def publications(root, base):
             sha = commit_of(root, token)
             if sha:
                 found[key] = {"sha": sha, "image": prefix + token if prefix else None,
-                              "source": "commit", "by": short, "when": when}
+                              "source": "commit", "by": short, "when": when_text(when)}
                 break
     items = [dict(found[k], key=k, label=t(f"env_{k}")) for k in ENVIRONMENTS if k in found]
     for tag in git_out(root, "tag", "--merged", base, "--sort=-creatordate").splitlines():
         if VERSION_TAG.fullmatch(tag):
             sha = commit_of(root, f"refs/tags/{tag}")
             items.append({"key": "version", "label": tag, "sha": sha, "image": None, "source": "version", "by": tag,
-                          "when": git_out(root, "log", "-1", "--format=%cr", sha)})
+                          "when": when_text(git_out(root, "log", "-1", "--format=%cr", sha))})
             break
     for p in items:
         p["short"] = git_out(root, "rev-parse", "--short", p["sha"])
@@ -1456,7 +1475,7 @@ def graph(root, base, refs, labels, n=None):
     for line in out.splitlines():
         sha, parents, short, subject, when, author = (line.split("\x1f") + [""] * 6)[:6]
         commits.append({"sha": sha, "parents": parents.split() if parents else [], "short": short,
-                        "subject": subject, "when": when, "author": author})
+                        "subject": subject, "when": when_text(when), "author": author})
     lanes = []
     rows = []
     for c in commits:
@@ -1582,6 +1601,8 @@ def snapshot(cwd, self_id, ff_ttl, ledger=None):
         graph_refs.append(name)
         log = git_out(root, "log", "--format=%h\x1f%s\x1f%cr\x1f%an", f"-n{MAX_COMMITS_PER_BRANCH}", f"{base}..{name}")
         item["commits"] = [dict(zip(("short", "subject", "when", "author"), l.split("\x1f"))) for l in log.splitlines()]
+        for c in item["commits"]:
+            c["when"] = when_text(c.get("when", ""))
 
         conflict_error = None
         if behind > 0:
@@ -1660,7 +1681,7 @@ def snapshot(cwd, self_id, ff_ttl, ledger=None):
         "base": {
             "name": base,
             "sha": git_out(root, "rev-parse", "--short", base),
-            "when": git_out(root, "log", "-1", "--format=%cr", base),
+            "when": when_text(git_out(root, "log", "-1", "--format=%cr", base)),
             "upstream": git_out(root, "for-each-ref", f"refs/heads/{base}", "--format=%(upstream:short) %(upstream:track)"),
             "sessions": [s for s in sessions if s["sessionId"] not in claimed and s["gitBranch"] in (base, None, "HEAD")],
         },

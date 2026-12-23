@@ -573,13 +573,16 @@ test('asks for no closing card outside Git', async ($, on) => {
   expect(await composeIn($ as never, on as never, false, 'chat-closing')).toBeUndefined()
 })
 
-const startWith = async ($: never, on: never, isRepo: boolean) => {
+const startWith = async ($: never, on: never, isRepo: boolean, commands: string[] = []) => {
   const opened: string[] = []
   const o = on as unknown as (event: string, hook: (...a: unknown[]) => unknown) => void
   o('session.root', () => ({ value: '/repo' }))
   o('env.get', () => ({ value: undefined }))
   o('store.get', () => ({ value: null, version: 0 }))
-  o('command.register', () => ({ value: { command: 'my-merge-radar' } }))
+  o('command.register', (_$: unknown, e: unknown) => {
+    commands.push(`${(e as { name: string }).name}: ${(e as { description: string }).description}`)
+    return { value: { command: 'my-merge-radar' } }
+  })
   o('clock.every', () => ({ value: { cancel() {} } }))
   o('process.run', async (_$: unknown, e: unknown) => {
     const argv = (e as { argv: string[] }).argv
@@ -606,4 +609,41 @@ test('stays closed outside Git', async ($, on) => {
 
 test('stays closed when autoOpen is off', { options: { autoOpen: false } }, async ($, on) => {
   expect(await startWith($ as never, on as never, true)).toEqual([])
+})
+
+// Session start with Claude Code set to Portuguese: what the commands and the band's tool came out in.
+const startIn = async ($: never, on: never) => {
+  const commands: string[] = []
+  const tools: { title: string; description: string }[] = []
+  const o = on as unknown as (event: string, hook: (...a: unknown[]) => unknown) => void
+  o('settings.read', () => ({ value: { language: 'Português' } }))
+  o('tool.register', (_$: unknown, e: unknown) => {
+    tools.push(e as { title: string; description: string })
+    return { value: { name: 'mission_update' } }
+  })
+  await startWith($, on, false, commands)
+  return { commands, tools }
+}
+
+test('speaks English by default, even when Claude Code speaks Portuguese', async ($, on) => {
+  const { commands, tools } = await startIn($ as never, on as never)
+  expect(commands).toContain('my-merge-radar: Open the merge radar: branches, commits, conversations, sprint and what is safe to merge')
+  expect(commands.some(c => c.startsWith('title: '))).toBe(true)
+  expect(commands.some(c => c.startsWith('titulo: '))).toBe(false)
+  expect(tools[0]?.title).toBe('Chat mission')
+  expect(tools[0]?.description).toContain("Updates this chat's mission band")
+})
+
+test('the language option switches the pane and the band to Portuguese', { options: { language: 'pt' } }, async ($, on) => {
+  const { commands, tools } = await startIn($ as never, on as never)
+  expect(commands.some(c => c.startsWith('titulo: '))).toBe(true)
+  expect(commands.some(c => c.startsWith('my-merge-radar: Abre o radar de merge'))).toBe(true)
+  expect(commands.some(c => c.startsWith('title: '))).toBe(false)
+  expect(tools[0]?.title).toBe('Missão do chat')
+  expect(tools[0]?.description).toContain('Atualiza a faixa da missão')
+})
+
+test('on auto, it follows Claude Code language setting', { options: { language: 'auto' } }, async ($, on) => {
+  const { tools } = await startIn($ as never, on as never)
+  expect(tools[0]?.title).toBe('Missão do chat')
 })

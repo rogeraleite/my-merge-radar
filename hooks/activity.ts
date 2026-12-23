@@ -1,5 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
+import type { Lang } from '../types'
+
 // O que este chat está fazendo agora, para o my-merge-radar mostrar todos os chats juntos:
 // ~/.claude/mission-band/activity/<sessionId>.json. "working" desde o começo do turno; "permission"
 // e "question" desde o momento em que passou a esperar o usuário; "idle" desde que parou.
@@ -12,36 +14,64 @@ const short = (text: unknown, n = 70) => {
 }
 const base = (path: unknown) => String(path ?? '').split('/').pop() ?? ''
 
-// Uma frase curta, em português, do que a ferramenta vai fazer.
-export function describe(tool: string, input: unknown): string {
+const WORDS = {
+  en: {
+    running: (c: string) => `running ${c}`,
+    reading: (f: string) => `reading ${f}`,
+    editing: (f: string) => `editing ${f}`,
+    searching: (p: string) => `searching ${p}`,
+    subagent: (d: string) => `subagent: ${d}`,
+    researching: (q: string) => `researching ${q}`,
+    page: (u: string) => `reading the page ${u}`,
+    skill: (k: string) => `using the skill ${k}`,
+    question: 'a question for you',
+    using: (t: string) => `using ${t}`,
+  },
+  pt: {
+    running: (c: string) => `rodando ${c}`,
+    reading: (f: string) => `lendo ${f}`,
+    editing: (f: string) => `editando ${f}`,
+    searching: (p: string) => `procurando ${p}`,
+    subagent: (d: string) => `subagente: ${d}`,
+    researching: (q: string) => `pesquisando ${q}`,
+    page: (u: string) => `lendo a página ${u}`,
+    skill: (k: string) => `usando a skill ${k}`,
+    question: 'pergunta para você',
+    using: (t: string) => `usando ${t}`,
+  },
+}
+
+// A short phrase, in the chat's language, of what the tool is about to do.
+export function describe(tool: string, input: unknown, lang: Lang = 'en'): string {
+  const w = WORDS[lang]
   const i = (input ?? {}) as Record<string, unknown>
   switch (tool) {
     case 'Bash':
-      return i.description ? short(i.description) : `rodando ${short(i.command, 50)}`
+      return i.description ? short(i.description) : w.running(short(i.command, 50))
     case 'Read':
-      return `lendo ${base(i.file_path)}`
+      return w.reading(base(i.file_path))
     case 'Edit':
     case 'Write':
     case 'NotebookEdit':
-      return `editando ${base(i.file_path ?? i.notebook_path)}`
+      return w.editing(base(i.file_path ?? i.notebook_path))
     case 'Grep':
     case 'Glob':
-      return `procurando ${short(i.pattern, 40)}`
+      return w.searching(short(i.pattern, 40))
     case 'Agent':
     case 'Task':
-      return `subagente: ${short(i.description ?? i.prompt, 60)}`
+      return w.subagent(short(i.description ?? i.prompt, 60))
     case 'WebSearch':
-      return `pesquisando ${short(i.query, 50)}`
+      return w.researching(short(i.query, 50))
     case 'WebFetch':
-      return `lendo a página ${short(i.url, 50)}`
+      return w.page(short(i.url, 50))
     case 'Skill':
-      return `usando a skill ${short(i.skill, 40)}`
+      return w.skill(short(i.skill, 40))
     case 'AskUserQuestion': {
       const q = Array.isArray(i.questions) ? (i.questions[0] as Record<string, unknown> | undefined)?.question : undefined
-      return short(q ?? 'pergunta para você', 90)
+      return short(q ?? w.question, 90)
     }
     default:
-      return tool.startsWith('mcp__') ? `usando ${tool.split('__').slice(1).join(' · ')}` : `usando ${tool}`
+      return w.using(tool.startsWith('mcp__') ? tool.split('__').slice(1).join(' · ') : tool)
   }
 }
 

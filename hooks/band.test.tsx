@@ -4,6 +4,9 @@ import { describe } from './activity'
 import { POOL, leadingEmoji, norm, resolve, stripEmoji } from './emoji'
 import { ago } from './band'
 
+// The band's own tests speak Portuguese; the English ones say so.
+const PT = { options: { language: 'pt' } }
+
 const BAND = {
   plugin: 'my-merge-radar',
   component: 'AbovePrompt',
@@ -31,7 +34,7 @@ const MISSION = {
   ],
 }
 
-test('a missão gravada pela ferramenta aparece na faixa, em todo surface', async ($, on) => {
+test('a missão gravada pela ferramenta aparece na faixa, em todo surface', PT, async ($, on) => {
   const written: { path: string; text: string }[] = []
   on('env.get', () => ({ value: '/home/r' }) as never)
   on('clock.every', () => ({ value: undefined }) as never)
@@ -72,7 +75,7 @@ test('a missão gravada pela ferramenta aparece na faixa, em todo surface', asyn
   }
 })
 
-test('o contorno da faixa tem a cor deste chat no radar', async ($, on) => {
+test('o contorno da faixa tem a cor deste chat no radar', PT, async ($, on) => {
   const stored = { shape: 'mission-3', value: { ...MISSION, ref: '—', source: '', updatedAt: 0 } }
   const snap = { shape: 'snap-4', value: { chats: [{ sessionId: 'x', isSelf: false, color: 0 }, { sessionId: 'abc-123', isSelf: true, color: 2 }] } }
   on('state.get', ((_: unknown, e: { key: string }) =>
@@ -87,7 +90,7 @@ test('o contorno da faixa tem a cor deste chat no radar', async ($, on) => {
   await ui.unmount()
 })
 
-test('sem missão, a faixa fica vazia', async ($, on) => {
+test('sem missão, a faixa fica vazia', PT, async ($, on) => {
   on('state.get', () => ({ value: { value: null, version: 0 } }) as never)
   on('ui.render', ($, e) => {
     const { Text } = $.ui.resolve(e)
@@ -98,7 +101,7 @@ test('sem missão, a faixa fica vazia', async ($, on) => {
   await ui.unmount()
 })
 
-test('clicar num quadrado mostra a story que ele representa', async ($, on) => {
+test('clicar num quadrado mostra a story que ele representa', PT, async ($, on) => {
   on('clock.now', () => ({ value: 1 }) as never)
   on('tool.register', () => ({ value: { name: 'mission_update' } }) as never)
   on('clock.every', () => ({ value: undefined }) as never)
@@ -114,7 +117,7 @@ test('clicar num quadrado mostra a story que ele representa', async ($, on) => {
   await ui.unmount()
 })
 
-test('grava o que o chat está fazendo, quando espera o usuário e quando parou', async ($, on) => {
+test('grava o que o chat está fazendo, quando espera o usuário e quando parou', PT, async ($, on) => {
   const written: Record<string, unknown>[] = []
   let clock = 1_000
   on('env.get', () => ({ value: '/home/r' }) as never)
@@ -145,19 +148,19 @@ test('grava o que o chat está fazendo, quando espera o usuário e quando parou'
 })
 
 test('descreve a ferramenta em português', () => {
-  expect(describe('Edit', { file_path: '/a/b/register.tsx' })).toBe('editando register.tsx')
-  expect(describe('AskUserQuestion', { questions: [{ question: 'Qual caminho?' }] })).toBe('Qual caminho?')
-  expect(describe('mcp__claude-artifacts__publish_files', {})).toBe('usando claude-artifacts · publish_files')
+  expect(describe('Edit', { file_path: '/a/b/register.tsx' }, 'pt')).toBe('editando register.tsx')
+  expect(describe('AskUserQuestion', { questions: [{ question: 'Qual caminho?' }] }, 'pt')).toBe('Qual caminho?')
+  expect(describe('mcp__claude-artifacts__publish_files', {}, 'pt')).toBe('usando claude-artifacts · publish_files')
 })
 
 test('ago escreve o tempo desde a atualização', async () => {
-  expect(ago(10_000)).toBe('agora')
-  expect(ago(5 * 60_000)).toBe('há 5 min')
-  expect(ago(2 * 3_600_000)).toBe('há 2h')
-  expect(ago(3 * 86_400_000)).toBe('há 3d')
+  expect(ago(10_000, 'pt')).toBe('agora')
+  expect(ago(5 * 60_000, 'pt')).toBe('há 5 min')
+  expect(ago(2 * 3_600_000, 'pt')).toBe('há 2h')
+  expect(ago(3 * 86_400_000, 'pt')).toBe('há 3d')
 })
 
-test('3 turnos de trabalho sem atualizar: lembrete ao modelo e aviso na faixa', async ($, on) => {
+test('3 turnos de trabalho sem atualizar: lembrete ao modelo e aviso na faixa', PT, async ($, on) => {
   let clock = 1
   const sent: string[][] = []
   on('tool.register', () => ({ value: { name: 'mission_update' } }) as never)
@@ -190,7 +193,7 @@ test('3 turnos de trabalho sem atualizar: lembrete ao modelo e aviso na faixa', 
   await ui.unmount()
 })
 
-test('o título do chat vira emoji + feature depois que a missão abre', async ($, on) => {
+test('o título do chat vira emoji + feature depois que a missão abre', PT, async ($, on) => {
   on('tool.register', () => ({ value: { name: 'mission_update' } }) as never)
   on('clock.every', () => ({ value: undefined }) as never)
   on('clock.now', () => ({ value: 1 }) as never)
@@ -206,7 +209,7 @@ test('o título do chat vira emoji + feature depois que a missão abre', async (
   expect((after as { sessionTitle?: string }).sessionTitle).toBe('🧾 V6-006 Cascata de configuração')
 })
 
-test('o título sugerido aparece na faixa; o do usuário vence, pelo ✏️ ou por /titulo', async ($, on) => {
+test('o título sugerido aparece na faixa; o do usuário vence, pelo ✏️ ou por /titulo', PT, async ($, on) => {
   on('clock.now', () => ({ value: 1 }) as never)
   on('tool.register', () => ({ value: { name: 'mission_update' } }) as never)
   on('command.register', () => ({ value: undefined }) as never)
@@ -244,7 +247,7 @@ test('o título sugerido aparece na faixa; o do usuário vence, pelo ✏️ ou p
   await term.unmount()
 })
 
-test('com fontes declaradas no projeto, ref e source são conferidos', async ($, on) => {
+test('com fontes declaradas no projeto, ref e source são conferidos', PT, async ($, on) => {
   const files: Record<string, string> = {
     '/repo/.claude/mission-band.json': JSON.stringify({ sources: ['docs/plan.md', 'docs/plans/'] }),
     '/repo/docs/plan.md': '## Cascata\nPor decisão (V6-006), a cascata entra na v6.',
@@ -275,7 +278,7 @@ test('com fontes declaradas no projeto, ref e source são conferidos', async ($,
   await ui.unmount()
 })
 
-test('o botão Radar abre o painel do my-merge-radar', async ($, on) => {
+test('o botão Radar abre o painel do my-merge-radar', PT, async ($, on) => {
   const ran: string[] = []
   on('clock.now', () => ({ value: 1 }) as never)
   on('command.run', (_$, e) => {
@@ -319,7 +322,7 @@ test('emoji que abre o título', async () => {
   expect(stripEmoji('Sem emoji')).toBe('Sem emoji')
 })
 
-test('mission_update não repete o emoji de outro chat aberto', async ($, on) => {
+test('mission_update não repete o emoji de outro chat aberto', PT, async ($, on) => {
   const written: { path: string; text: string }[] = []
   const files: Record<string, string> = {
     '/home/r/.claude/sessions/11.json': JSON.stringify({ pid: 11, sessionId: 'other', name: '🧾 Outro chat', nameSince: 5 }),
@@ -354,4 +357,31 @@ test('mission_update não repete o emoji de outro chat aberto', async ($, on) =>
   expect(JSON.stringify(ran)).toContain(chosen)
   const card = JSON.parse(written.find(w => w.path.endsWith('/sessions/abc-123.json'))?.text ?? '{}')
   expect(card.emblem).toBe(chosen)
+})
+
+test('in English by default: the band, the tool reply and the /title command', async ($, on) => {
+  on('clock.now', () => ({ value: 1 }) as never)
+  on('tool.register', () => ({ value: { name: 'mission_update' } }) as never)
+  on('command.register', () => ({ value: undefined }) as never)
+  on('clock.every', () => ({ value: undefined }) as never)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
+  const ran = await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-merge-radar__mission_update', ...MISSION } as never)
+  expect(JSON.stringify(ran)).toContain('Band updated: 1/3 done.')
+  const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  expect((await ui.find({ key: 'sqb-S3' }))?.props.label).toBe('S3 · to do')
+  expect((await ui.find({ key: 'expand' }))?.props.label).toBe('open the band')
+  await ui.press({ key: 'expand' } as never)
+  expect((await ui.find({ type: 'Text', text: /now:/ }))?.text).toContain('Tela do contador')
+  await ui.unmount()
+  const cleared = await $.command.run({ command: 'title', args: '' } as never)
+  expect(JSON.stringify(cleared)).toContain('Band back to the title Claude suggested.')
+})
+
+test('describes the tool and the time in English', () => {
+  expect(describe('Edit', { file_path: '/a/b/register.tsx' })).toBe('editing register.tsx')
+  expect(describe('mcp__claude-artifacts__publish_files', {})).toBe('using claude-artifacts · publish_files')
+  expect(ago(10_000)).toBe('now')
+  expect(ago(5 * 60_000)).toBe('5 min ago')
+  expect(ago(2 * 3_600_000)).toBe('2h ago')
 })

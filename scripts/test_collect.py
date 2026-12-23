@@ -126,3 +126,34 @@ class AgentState(unittest.TestCase):
     def test_without_mission_band(self):
         data = {"status": "busy", "statusUpdatedAt": 5}
         self.assertEqual(collect.agent_state(data, None), ("working", 5, None))
+
+
+class WhenText(unittest.TestCase):
+    def tearDown(self):
+        collect.LANG = "en"
+
+    def test_english_stays_as_git_writes_it(self):
+        self.assertEqual(collect.when_text("41 minutes ago"), "41 minutes ago")
+
+    def test_portuguese(self):
+        collect.LANG = "pt"
+        self.assertEqual(collect.when_text("41 minutes ago"), "há 41 minutos")
+        self.assertEqual(collect.when_text("1 hour ago"), "há 1 hora")
+        self.assertEqual(collect.when_text("2 weeks ago"), "há 2 semanas")
+        self.assertEqual(collect.when_text("2 years, 1 month ago"), "há 2 anos e 1 mês")
+        self.assertEqual(collect.when_text("in the future"), "no futuro")
+        self.assertEqual(collect.when_text(""), "")
+
+    def test_publication_dates_in_portuguese(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        run = lambda *a: subprocess.run(
+            ["git", "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *a],
+            cwd=tmp.name, check=True, capture_output=True, text=True).stdout.strip()
+        run("init", "-q", "-b", "main")
+        run("commit", "-q", "--allow-empty", "-m", "feat: one")
+        sha = run("rev-parse", "--short", "HEAD")
+        run("commit", "-q", "--allow-empty", "-m", f"docs: pilot published with image main-{sha}")
+        collect.LANG = "pt"
+        pilot = collect.publications(tmp.name, "main")[0]
+        self.assertTrue(pilot["when"].startswith("há "), pilot["when"])
