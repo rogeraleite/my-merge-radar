@@ -41,6 +41,9 @@ const langAtom = atom({ plugin: 'my-merge-radar', key: 'lang' } as const, 'en')
 const openCommit = atom({ plugin: 'my-merge-radar', key: 'openCommit' } as const, null)
 // The open chat whose card is open in the agents strip, by session id.
 const openAgent = atom({ plugin: 'my-merge-radar', key: 'openAgent' } as const, null)
+// How many graph commits are drawn; "Show more" adds GRAPH_STEP and reads further when needed.
+const GRAPH_STEP = 60
+const graphLimit = atom({ plugin: 'my-merge-radar', key: 'graphLimit' } as const, GRAPH_STEP)
 const summaries = atom(
   { plugin: 'my-merge-radar', key: 'summaries' } as const,
   {} as Record<string, Summary>,
@@ -110,6 +113,9 @@ const STRINGS = {
     missionStale: '⚠ stale',
     graphTitle: (b: string) => `Graph (${b} + open branches)`,
     graphAlt: (n: number, b: string) => `Graph of ${n} commits of ${b} and the open branches`,
+    graphMore: (n: number) => `Show ${n} more commits`,
+    graphLess: 'Show fewer',
+    graphShown: (n: number) => `${n} commit(s) shown`,
     agents: {
       title: (work: number, wait: number, idle: number) =>
         `Chats: ${work} working · ${wait} waiting for you · ${idle} stopped`,
@@ -368,6 +374,9 @@ const STRINGS = {
     missionStale: '⚠ desatualizada',
     graphTitle: (b: string) => `Gráfico (${b} + frentes em aberto)`,
     graphAlt: (n: number, b: string) => `Gráfico de ${n} commits da ${b} e das frentes em aberto`,
+    graphMore: (n: number) => `Mostrar mais ${n} commits`,
+    graphLess: 'Mostrar menos',
+    graphShown: (n: number) => `${n} commit(s) à mostra`,
     agents: {
       title: (work: number, wait: number, idle: number) =>
         `Chats: ${work} trabalhando · ${wait} esperando você · ${idle} parados`,
@@ -656,9 +665,11 @@ async function refresh($: EngineInterface, ffTtl = 300): Promise<void> {
     const self = await $.session.id()
     const root = await mainRoot($)
     const ledger = await readLedger($, root)
+    // One more than drawn, so the pane knows whether there is more below.
+    const graphN = (await read($, graphLimit)) + 1
     const data = (await runCollector(
       $,
-      ['snapshot', cwd, '--self', self, '--ff-ttl', String(ffTtl), '--lang', lang, '--ledger'],
+      ['snapshot', cwd, '--self', self, '--ff-ttl', String(ffTtl), '--lang', lang, '--graph', String(graphN), '--ledger'],
       120_000,
       JSON.stringify(ledger.value),
     )) as Snapshot | { ok: false; error: string }
@@ -1062,6 +1073,14 @@ const hereLabel = (c: Chat, many: boolean) =>
 
 const ROW_H = 26
 
+// What a commit's row says where a surface draws only the button's label: the emoji of each chat
+// that made it, then its title.
+function commitLabel(row: GraphRow, t: { main: string; written: boolean }, makers: Chat[]): string {
+  const emojis = makers.map(c => c.emblem || '●').join('')
+  const title = `${t.written ? '✦ ' : ''}${t.main || row.short}`
+  return `${emojis ? `${emojis} ` : ''}${title}`
+}
+
 // How long, short: 45 s, 12 min, 2h 5m, 3d.
 export function span(ms: number): string {
   const sec = Math.max(0, Math.round(ms / 1000))
@@ -1234,6 +1253,7 @@ export const register: Register = (on, options) => {
     const problem = await read($, error)
     const sums = await read($, summaries)
     const openSha = await read($, openCommit)
+    const limit = await read($, graphLimit)
     const openSid = await read($, openAgent)
     // Only for the agents strip's durations: a snapshot with no open chat asks no clock.
     const nowMs = snap?.agents?.length ? await $.clock.now() : 0
@@ -1420,7 +1440,8 @@ export const register: Register = (on, options) => {
       )
     }
 
-    const rows = snap.graph.rows.slice(0, 60)
+    const rows = snap.graph.rows.slice(0, limit)
+    const hasMore = snap.graph.rows.length > limit
     const chats = snap.chats ?? []
     const pubs = snap.publications ?? []
     const marks = { titles: titles.done, chats, pubs }
@@ -1485,6 +1506,25 @@ export const register: Register = (on, options) => {
         </Box>
       )
     }
+    // Further down the graph: draws what is already read, and reads more from Git when that runs out.
+    const moreButton = (hasMore || limit > GRAPH_STEP) && (
+      <Box flexDirection="row" gap={1} alignItems="center">
+        {hasMore && (
+          <Button
+            key="graph-more"
+            label={s.graphMore(GRAPH_STEP)}
+            onPress={async () => {
+              await update($, graphLimit, n => n + GRAPH_STEP)
+              if (snap.graph.rows.length <= limit + GRAPH_STEP) void refresh($)
+            }}
+          />
+        )}
+        {limit > GRAPH_STEP && (
+          <Button key="graph-less" label={s.graphLess} onPress={() => update($, graphLimit, () => GRAPH_STEP)} />
+        )}
+        <Text dimColor>{s.graphShown(rows.length)}</Text>
+      </Box>
+    )
     const graph = v.showGraph && rows.length > 0 && (
       <Box flexDirection="column">
         <Box flexDirection="row" gap={1} flexWrap="wrap" alignItems="center">
@@ -1541,7 +1581,7 @@ export const register: Register = (on, options) => {
                         <Button
                           key={`commit-${row.sha}`}
                           plain
-                          label={s.card.open(row.short)}
+                          label={commitLabel(row, t, makers)}
                           onPress={() => update($, openCommit, x => (x === row.sha ? null : row.sha))}
                         >
                           <Text wrap="truncate-end">
@@ -1569,6 +1609,7 @@ export const register: Register = (on, options) => {
                 )
               })}
             </Box>
+            {moreButton}
           </Box>
         ) : (
           <Box overflowX="scroll" flexDirection="column">
@@ -1577,6 +1618,7 @@ export const register: Register = (on, options) => {
                 {line}
               </Text>
             ))}
+            {moreButton}
           </Box>
         )}
       </Box>

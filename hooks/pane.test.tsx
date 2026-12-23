@@ -329,6 +329,35 @@ test('the graph leads with the plain-language title and marks the open conversat
   await ui.unmount()
 })
 
+test('a commit row is labelled with the emoji of the chat that made it and its title', async ($, on) => {
+  on('state.get', seed('en') as never)
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  expect((await ui.find({ key: 'commit-aaa1111000' }))?.props.label).toBe('🧾 Checkout sheet shows the totals')
+  expect((await ui.find({ key: 'commit-bbb2222000' }))?.props.label).toBe('wip')
+  // Three commits fit the first 60: nothing further down to show.
+  expect(await ui.find({ key: 'graph-more' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('a long graph shows 60 commits and a button that shows the next ones', async ($, on) => {
+  const many = Array.from({ length: 130 }, (_, i) => ({
+    ...SNAP.graph.rows[2]!, sha: `s${String(i).padStart(9, '0')}`, short: `s${i}`, subject: `commit ${i}`,
+  }))
+  const big: Snapshot = { ...SNAP, graph: { lanes: 1, rows: many } }
+  on('state.get', ((_: unknown, e: { key: string }, next: (e: never) => unknown) =>
+    e.key === 'snapshot' ? { value: { value: { shape: 'snap-4', value: big }, version: 1 } } : seed('en')(_, e, next)) as never)
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  expect(await ui.find({ key: `commit-${many[59]!.sha}` })).toBeTruthy()
+  expect(await ui.find({ key: `commit-${many[60]!.sha}` })).toBeFalsy()
+  expect((await ui.find({ key: 'graph-more' }))?.props.label).toBe('Show 60 more commits')
+  await ui.press({ key: 'graph-more' })
+  expect(await ui.find({ key: `commit-${many[119]!.sha}` })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^120 commit\(s\) shown$/ })).toBeTruthy()
+  await ui.press({ key: 'graph-less' })
+  expect(await ui.find({ key: `commit-${many[60]!.sha}` })).toBeFalsy()
+  await ui.unmount()
+})
+
 test('a cut graph label shows its full name in the commit card', async ($, on) => {
   const long = 'work/modelos-documentos-whatsapp-da-sprint-dois'
   const cutSnap: Snapshot = {

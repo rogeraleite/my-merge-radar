@@ -313,6 +313,8 @@ declare module 'claude-code' {
       lang: Lang
       openCommit: string | null
       openAgent: string | null
+      // How many graph commits to draw; "Show more" raises it.
+      graphLimit: number
       summaries: Shaped<Record<string, Summary>>
       explanations: Shaped<Record<string, Explanation>>
       titles: Shaped<Titles>

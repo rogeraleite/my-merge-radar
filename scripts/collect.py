@@ -1735,7 +1735,7 @@ def about(cwd, branch):
 
 
 def main(argv):
-    global LANG
+    global LANG, GRAPH_COMMITS
     if "--lang" in argv:
         LANG = "pt" if argv[argv.index("--lang") + 1].lower().startswith("pt") else "en"
     if len(argv) < 3:
@@ -1748,6 +1748,11 @@ def main(argv):
             ledger = json.loads(sys.stdin.read() or "null")
         except ValueError:
             ledger = None
+    if "--graph" in argv:
+        try:
+            GRAPH_COMMITS = max(1, min(2000, int(argv[argv.index("--graph") + 1])))
+        except (IndexError, ValueError):
+            pass
     if cmd == "snapshot":
         self_id = argv[argv.index("--self") + 1] if "--self" in argv else None
         ttl = int(argv[argv.index("--ff-ttl") + 1]) if "--ff-ttl" in argv else 300
