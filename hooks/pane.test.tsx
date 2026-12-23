@@ -2,6 +2,8 @@ import { expect, test } from 'claude-code/testing'
 
 import type { Snapshot } from '../types'
 
+import { mergeParts } from './register'
+
 const PANE = {
   plugin: 'my-merge-radar',
   component: 'Pane',
@@ -309,13 +311,20 @@ test('the graph leads with the plain-language title and marks the open conversat
   const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
   expect(await ui.find({ type: 'Text', text: /Open conversations in this repository/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /outra — Try the cache · on work\/em-curso · busy/ })).toBeTruthy()
-  const svg = await svgSource(ui)
-  // The plain sentence in bold, the technical title on the line under it.
-  expect(svg).toContain('font-weight="600" fill="#7d8796">Checkout sheet shows the totals</text>')
-  expect(svg).toContain('>feat(s1): pronta</text>')
-  // A ring and an outlined emblem for the conversation that made the commit, a filled tag where it is now.
-  expect(svg).toContain('r="7.5" fill="none" stroke="#14a38b"')
-  expect(svg).toContain('>◀ 🧾 outra</text>')
+  // Each commit is a row: its rails and dot drawn, then its text, which can be pressed.
+  const first = (await ui.find({ type: 'Text', text: /^aaa1111 / }))?.text ?? ''
+  expect(first).toContain(' work/pronta ')
+  expect(first).toContain('🧾 Checkout sheet shows the totals · 1h')
+  expect((await ui.find({ type: 'Text', text: /^bbb2222 / }))?.text).toContain(' ◀ 🧾 outra ')
+  // A ring for the conversation that made the commit.
+  expect(await svgSource(ui)).toContain('r="7.5" fill="none" stroke="#14a38b"')
+  // Pressing the row opens a card that says what happened and who the emojis are.
+  await ui.press({ key: 'commit-aaa1111000' })
+  expect(await ui.find({ type: 'Text', text: /^Commit on work\/pronta$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Technical title: feat\(s1\): pronta$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^■ 🧾 = outra — Try the cache · made by the chat$/ })).toBeTruthy()
+  await ui.press({ key: 'commit-aaa1111000' })
+  expect(await ui.find({ type: 'Text', text: /^Commit on work\/pronta$/ })).toBeFalsy()
   expect((await ui.find({ key: 'titles' }))?.props.label).toBe('Plain-language titles (2)')
   await ui.unmount()
 })
@@ -367,9 +376,10 @@ test('marks the commit each publication runs and what is not published yet', asy
   expect(pilot).toContain('recorded in fff0000')
   expect(pilot).not.toContain('further down')
   expect((await ui.find({ type: 'Text', text: /🏷 v1\.0\.0/ }))?.text).toContain('further down than this graph goes')
-  const svg = await svgSource(ui)
-  expect(svg).toContain('>🚀 Pilot</text>')
-  expect(svg.split('fill="#f59e0b"').length - 1).toBe(2)
+  expect((await ui.find({ type: 'Text', text: /^abc1234 / }))?.text).toContain(' 🚀 Pilot  main ')
+  expect((await ui.findAll({ type: 'Svg' })).filter(x => String(x.props.source).includes('fill="#f59e0b"')).length).toBe(2)
+  await ui.press({ key: 'commit-bbb2222000' })
+  expect(await ui.find({ type: 'Text', text: /^Not in Pilot yet$/ })).toBeTruthy()
   await ui.press({ key: 'merged' })
   expect((await ui.find({ type: 'Text', text: /✓ feat\/in/ }))?.text).toContain('🚀 in Pilot')
   expect((await ui.find({ type: 'Text', text: /✓ feat\/waiting/ }))?.text).toContain('⏳ not in Pilot yet')
@@ -401,10 +411,18 @@ test('plain-language titles: Claude Haiku writes them for the commits that have 
   )
   const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
   await ui.press({ key: 'titles' })
-  expect(await until(async () => ((await svgSource(ui)).includes('✦ Cache keeps the last search — fast') ? true : null))).toBe(true)
+  expect(await until(async () => ((await ui.find({ type: 'Text', text: /^bbb2222 .*✦ Cache keeps the last search — fast/ })) ? true : null))).toBe(true)
   expect(await until(async () => kept)).toEqual({ bbb2222000: 'Cache keeps the last search — fast' })
   expect((await ui.find({ key: 'titles' }))?.props.label).toBe('Plain-language titles (1)')
   await ui.unmount()
+})
+
+test('a merge commit says which branch it brought into which', async () => {
+  expect(mergeParts("Merge branch 'work/a' into main")).toEqual({ from: 'work/a', into: 'main' })
+  expect(mergeParts('Merge pull request #4 from me/feat')).toEqual({ from: 'me/feat', into: null })
+  expect(mergeParts('merge(main → work/v340-s10-remedios): s7 e s8')).toEqual({ from: 'main', into: 'work/v340-s10-remedios' })
+  expect(mergeParts('merge main em work/modelos-mensagens (e2e)')).toEqual({ from: 'main', into: 'work/modelos-mensagens' })
+  expect(mergeParts('feat: nothing merged')).toEqual({ from: null, into: null })
 })
 
 const composeIn = async ($: never, on: never, isRepo: boolean, id = 'commit-titles') => {

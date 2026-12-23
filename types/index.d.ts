@@ -272,6 +272,7 @@ declare module 'claude-code' {
       error: string | null
       lang: Lang
       fullName: string | null
+      openCommit: string | null
       summaries: Shaped<Record<string, Summary>>
       explanations: Shaped<Record<string, Explanation>>
       titles: Shaped<Titles>

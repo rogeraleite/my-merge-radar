@@ -35,6 +35,8 @@ const error = atom({ plugin: 'my-merge-radar', key: 'error' } as const, null)
 const langAtom = atom({ plugin: 'my-merge-radar', key: 'lang' } as const, 'en')
 // The cut graph label whose full name shows under the graph, by its key in cutLabels.
 const fullName = atom({ plugin: 'my-merge-radar', key: 'fullName' } as const, null)
+// The graph commit whose card is open, by full hash.
+const openCommit = atom({ plugin: 'my-merge-radar', key: 'openCommit' } as const, null)
 const summaries = atom(
   { plugin: 'my-merge-radar', key: 'summaries' } as const,
   {} as Record<string, Summary>,
@@ -108,6 +110,21 @@ const STRINGS = {
     graphAlt: (n: number, b: string) => `Graph of ${n} commits of ${b} and the open branches`,
     cutTitle: 'Cut names:',
     copy: 'Copy',
+    card: {
+      merge: (from: string | null, into: string | null) =>
+        from && into ? `Merge: brings ${from} into ${into}` : from ? `Merge: brings ${from}` : into ? `Merge into ${into}` : 'Merge of two lines',
+      commit: (b: string | null) => (b ? `Commit on ${b}` : 'Commit'),
+      tech: 'Technical title: ',
+      tip: (refs: string) => `Tip of: ${refs}`,
+      runs: (p: string) => `${p} runs this commit`,
+      notIn: (env: string) => `Not in ${env} yet`,
+      made: 'made by the chat',
+      here: 'is here now',
+      meta: (short: string, when: string, author: string) => `${short} · ${when} · ${author}`,
+      copyHash: 'Copy hash',
+      close: 'Close',
+      open: (short: string) => `Open commit ${short}`,
+    },
     chatsTitle: 'Open conversations in this repository:',
     chatsKey: 'ring on a dot = commit that conversation made · filled tag = where it is now · ✦ = title written by Claude Haiku',
     pubWaiting: (n: number, code: number, b: string) =>
@@ -338,6 +355,21 @@ const STRINGS = {
     graphAlt: (n: number, b: string) => `Gráfico de ${n} commits da ${b} e das frentes em aberto`,
     cutTitle: 'Nomes cortados:',
     copy: 'Copiar',
+    card: {
+      merge: (from: string | null, into: string | null) =>
+        from && into ? `Merge: traz ${from} para ${into}` : from ? `Merge: traz ${from}` : into ? `Merge em ${into}` : 'Merge de duas linhas',
+      commit: (b: string | null) => (b ? `Commit na ${b}` : 'Commit'),
+      tech: 'Título técnico: ',
+      tip: (refs: string) => `Ponta de: ${refs}`,
+      runs: (p: string) => `${p} roda este commit`,
+      notIn: (env: string) => `Ainda não está em: ${env}`,
+      made: 'feito pelo chat',
+      here: 'está aqui agora',
+      meta: (short: string, when: string, author: string) => `${short} · ${when} · ${author}`,
+      copyHash: 'Copiar hash',
+      close: 'Fechar',
+      open: (short: string) => `Abrir o commit ${short}`,
+    },
     chatsTitle: 'Chats abertos neste repositório:',
     chatsKey: 'anel na bolinha = commit feito por aquele chat · etiqueta cheia = onde ele está agora · ✦ = título escrito pelo Claude Haiku',
     pubWaiting: (n: number, code: number, b: string) =>
@@ -1023,107 +1055,70 @@ function cutLabels(rows: GraphRow[], chats: Chat[]): CutLabel[] {
   return [...out.values()]
 }
 
-// Text widths in the SVG are estimates: an emoji counts as two characters.
-const textW = (text: string, per: number) => [...text].reduce((n, ch) => n + (ch.codePointAt(0)! > 0x2400 ? 2 : 1), 0) * per
 
-function graphSvg(rows: GraphRow[], lanes: number, marks: GraphMarks = { titles: {}, chats: [] }): string {
+const ROW_H = 26
+
+// One row's rails, ring and dot: the curves from the row above end here and those to the row below
+// start here, each slice clipping its half, so the rows stacked read as one graph.
+function laneSvg(rows: GraphRow[], r: number, lanes: number, marks: GraphMarks): string {
   const laneW = 14
-  const left = 14
-  const textX = left + Math.max(lanes, 1) * laneW + 10
-  const width = 780
-  const byId = chatsById(marks.chats)
-  const texts = rows.map(r => rowTexts(r, marks.titles))
-  // A row with a second line (the technical title) is taller.
-  const heights = texts.map(t => (t.sub ? 36 : 22))
-  const ys: number[] = []
-  let acc = 12
-  for (const h of heights) {
-    ys.push(acc)
-    acc += h
-  }
-  const height = acc
+  const left = 10
+  const width = left + Math.max(lanes, 1) * laneW
+  const cy = ROW_H / 2
   const x = (lane: number) => left + lane * laneW
   const color = (lane: number) => LANE_COLORS[lane % LANE_COLORS.length]
-  const sans = 'font-family="ui-sans-serif, system-ui, sans-serif"'
+  const row = rows[r]!
   const parts: string[] = []
-  rows.forEach((row, r) => {
-    if (r + 1 >= rows.length) return
-    for (const [a, b] of row.segs) {
+  const curve = (segs: [number, number][], lane: number, y1: number) => {
+    for (const [a, b] of segs) {
       const x1 = x(a)
       const x2 = x(b)
-      const y1 = ys[r] ?? 0
-      const y2 = ys[r + 1] ?? y1
-      const bend = (y2 - y1) * 0.6
-      const lane = a === row.lane ? Math.max(a, b) : a
+      const y2 = y1 + ROW_H
+      const bend = ROW_H * 0.6
+      const tint = a === lane ? Math.max(a, b) : a
       const d = x1 === x2 ? `M${x1} ${y1} L${x2} ${y2}` : `M${x1} ${y1} C${x1} ${y1 + bend} ${x2} ${y2 - bend} ${x2} ${y2}`
-      parts.push(`<path d="${d}" stroke="${color(lane)}" stroke-width="2" fill="none"/>`)
+      parts.push(`<path d="${d}" stroke="${color(tint)}" stroke-width="2" fill="none"/>`)
     }
+  }
+  const above = rows[r - 1]
+  if (above) curve(above.segs, above.lane, cy - ROW_H)
+  if (r + 1 < rows.length) curve(row.segs, row.lane, cy)
+  if (row.unpublished) parts.push(`<rect x="0" y="0" width="3" height="${ROW_H}" fill="${UNPUBLISHED_COLOR}"/>`)
+  const byId = chatsById(marks.chats)
+  const makers = row.chats.map(id => byId.get(id)).filter((c): c is Chat => !!c)
+  const cx = x(row.lane)
+  makers.forEach((c, i) => {
+    parts.push(`<circle cx="${cx}" cy="${cy}" r="${7.5 + i * 3}" fill="none" stroke="${chatColor(c)}" stroke-width="2"/>`)
   })
-  rows.forEach((row, r) => {
-    const cx = x(row.lane)
-    const cy = ys[r] ?? 0
-    if (row.unpublished) {
-      parts.push(`<rect x="0" y="${cy - 11}" width="3" height="${heights[r] ?? 22}" fill="${UNPUBLISHED_COLOR}"/>`)
-    }
-    const makers = row.chats.map(id => byId.get(id)).filter((c): c is Chat => !!c)
-    // One ring per open conversation that made the commit, the first innermost.
-    makers.forEach((c, i) => {
-      parts.push(`<circle cx="${cx}" cy="${cy}" r="${7.5 + i * 3}" fill="none" stroke="${chatColor(c)}" stroke-width="2"/>`)
-    })
-    parts.push(
-      row.isMerge
-        ? `<circle cx="${cx}" cy="${cy}" r="4" fill="#ffffff" stroke="${color(row.lane)}" stroke-width="2"/>`
-        : `<circle cx="${cx}" cy="${cy}" r="4.5" fill="${color(row.lane)}"/>`,
-    )
-    let tx = textX
-    parts.push(`<text x="${tx}" y="${cy + 4}" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#8a94a3">${esc(row.short)}</text>`)
-    tx += 58
-    // What runs this commit: the environment or the version, before the branch names.
-    for (const p of pubsOf(row, marks)) {
-      const label = pubName(p)
-      const w = textW(label, 6.4) + 12
-      parts.push(`<rect x="${tx}" y="${cy - 8}" width="${w}" height="16" rx="3" fill="${pubColor(p)}"/>`)
-      parts.push(`<text x="${tx + 5}" y="${cy + 4}" ${sans} font-size="11" font-weight="700" fill="#ffffff">${esc(label)}</text>`)
-      tx += w + 6
-    }
-    for (const ref of row.refs) {
-      const label = refLabel(ref)
-      const w = textW(label, 6.4) + 10
-      parts.push(`<rect x="${tx}" y="${cy - 8}" width="${w}" height="16" rx="8" fill="${color(row.lane)}"/>`)
-      parts.push(`<text x="${tx + 5}" y="${cy + 4}" ${sans} font-size="11" font-weight="600" fill="#ffffff">${esc(label)}</text>`)
-      tx += w + 6
-    }
-    // Where each open conversation is now: a filled tag in its color.
-    for (const id of row.here) {
-      const c = byId.get(id)
-      if (!c) continue
-      // With more than one conversation on the commit, the emblem alone: the legend has the names.
-      const label = hereLabel(c, row.here.length > 1)
-      const w = textW(label, 6.4) + 10
-      parts.push(`<rect x="${tx}" y="${cy - 8}" width="${w}" height="16" rx="3" fill="${chatColor(c)}"/>`)
-      parts.push(`<text x="${tx + 5}" y="${cy + 4}" ${sans} font-size="11" font-weight="600" fill="#ffffff">${esc(label)}</text>`)
-      tx += w + 6
-    }
-    // Who made it: the conversation's emblem in an outlined tag of its color.
-    for (const c of makers) {
-      const label = c.emblem || '●'
-      const w = textW(label, 6.4) + 8
-      parts.push(`<rect x="${tx}" y="${cy - 8}" width="${w}" height="16" rx="3" fill="none" stroke="${chatColor(c)}" stroke-width="1.5"/>`)
-      parts.push(`<text x="${tx + 4}" y="${cy + 4}" ${sans} font-size="11" fill="${chatColor(c)}">${esc(label)}</text>`)
-      tx += w + 4
-    }
-    const t = texts[r] ?? rowTexts(row, marks.titles)
-    const room = Math.max(10, Math.floor((width - tx - 74) / 6.6))
-    const main = `${t.written ? '✦ ' : ''}${t.main}`
-    const weight = t.sub ? ' font-weight="600"' : ''
-    parts.push(`<text x="${tx}" y="${cy + 4}" ${sans} font-size="12"${weight} fill="#7d8796">${esc(cut(main, room))}</text>`)
-    if (t.sub) {
-      const subRoom = Math.max(10, Math.floor((width - textX - 64) / 5.8))
-      parts.push(`<text x="${textX + 58}" y="${cy + 18}" ${sans} font-size="10.5" fill="#9aa3af">${esc(cut(t.sub, subRoom))}</text>`)
-    }
-    parts.push(`<text x="${width - 6}" y="${cy + 4}" text-anchor="end" ${sans} font-size="10" fill="#9aa3af">${esc(row.when)}</text>`)
-  })
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${parts.join('')}</svg>`
+  parts.push(
+    row.isMerge
+      ? `<circle cx="${cx}" cy="${cy}" r="4" fill="#ffffff" stroke="${color(row.lane)}" stroke-width="2"/>`
+      : `<circle cx="${cx}" cy="${cy}" r="4.5" fill="${color(row.lane)}"/>`,
+  )
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${ROW_H}" viewBox="0 0 ${width} ${ROW_H}">${parts.join('')}</svg>`
+}
+
+const laneColor = (lane: number) => LANE_COLORS[lane % LANE_COLORS.length]!
+
+// The branch a commit sits on: its own ref, else the nearest ref above it on the same lane.
+function branchOf(rows: GraphRow[], r: number): string | null {
+  const lane = rows[r]?.lane
+  for (let i = r; i >= 0; i -= 1) {
+    const row = rows[i]!
+    if (row.lane === lane && row.refs.length) return row.refs[0]!
+  }
+  return null
+}
+
+// What a merge commit's subject says it joined: git's own wording, a pull request, or "a → b" / "a em b".
+export function mergeParts(subject: string): { from: string | null; into: string | null } {
+  const git = /^Merge (?:remote-tracking )?branch '([^']+)'(?: of \S+)?(?: into '?([^'\s]+)'?)?/.exec(subject)
+  if (git) return { from: git[1] ?? null, into: git[2] ?? null }
+  const pr = /^Merge pull request #\d+ from (\S+)/.exec(subject)
+  if (pr) return { from: pr[1] ?? null, into: null }
+  const arrow = /merge\(?\s*([^\s()→]+)\s*(?:→|->|\binto\b|\bem\b|\bna\b|\bno\b)\s*([^\s()]+)/i.exec(subject)
+  if (arrow) return { from: arrow[1] ?? null, into: (arrow[2] ?? '').replace(/[):,]+$/, '') || null }
+  return { from: null, into: null }
 }
 
 function graphText(rows: GraphRow[], lanes: number, marks: GraphMarks = { titles: {}, chats: [] }): string[] {
@@ -1202,6 +1197,7 @@ export const register: Register = (on, options) => {
     const problem = await read($, error)
     const sums = await read($, summaries)
     const shownFull = await read($, fullName)
+    const openSha = await read($, openCommit)
     const exps = await read($, explanations)
     const gone = await read($, deletedAtom)
     const titles = await read($, titlesAtom)
@@ -1413,6 +1409,43 @@ export const register: Register = (on, options) => {
       return `${inside.length ? s.pubIn(inside.join(', ')) : ''}${missing.length ? s.pubNotIn(missing.join(', ')) : ''}`
     }
     const missing = untitled(rows, titles.done).length
+    // What happened in a commit, in words: the kind, the branch, what runs it and the chats behind the emojis.
+    const commitCard = (row: GraphRow, r: number, t: ReturnType<typeof rowTexts>, here: Chat[], makers: Chat[]) => {
+      const onBr = branchOf(rows, r)
+      const parts = row.isMerge ? mergeParts(row.tech ?? row.subject) : null
+      const chatLine = (c: Chat, what: string) => (
+        <Text key={`${what}-${c.sessionId}`} wrap="wrap">
+          <Text color={chatColor(c)}>■</Text> {c.emblem ? `${c.emblem} = ` : ''}
+          <Text bold>{chatName(c)}</Text>
+          {c.feature ? <Text dimColor> — {c.feature}</Text> : null}
+          <Text dimColor>{` · ${what}`}</Text>
+        </Text>
+      )
+      return (
+        <Box key={`card-${row.sha}`} flexDirection="column" borderStyle="round" borderColor={laneColor(row.lane)} paddingX={1}>
+          <Text bold wrap="wrap">{`${t.written ? '✦ ' : ''}${t.main}`}</Text>
+          <Text wrap="wrap">{parts ? s.card.merge(parts.from, parts.into ?? onBr) : s.card.commit(onBr)}</Text>
+          {t.sub !== '' && (
+            <Text wrap="wrap" dimColor>
+              {s.card.tech}
+              {t.sub}
+            </Text>
+          )}
+          {row.refs.length > 0 && <Text wrap="wrap">{s.card.tip(row.refs.join(', '))}</Text>}
+          {pubsOf(row, marks).map(p => (
+            <Text key={`run-${p.key}`} wrap="wrap">{s.card.runs(pubName(p))}</Text>
+          ))}
+          {row.unpublished && env && <Text color="warning">{s.card.notIn(env.label)}</Text>}
+          {makers.map(c => chatLine(c, s.card.made))}
+          {here.map(c => chatLine(c, s.card.here))}
+          <Box flexDirection="row" gap={1} alignItems="center">
+            <Text dimColor mono>{s.card.meta(row.short, row.when, row.author)}</Text>
+            <Button key={`copy-${row.sha}`} label={s.card.copyHash} onPress={press => $.ui.copy({ text: row.sha, surface: press.surface })} />
+            <Button key={`close-${row.sha}`} label={s.card.close} onPress={() => update($, openCommit, () => null)} />
+          </Box>
+        </Box>
+      )
+    }
     const cuts = Svg ? cutLabels(rows, chats) : []
     const shown = cuts.find(c => c.key === shownFull)
     const graph = v.showGraph && rows.length > 0 && (
@@ -1456,7 +1489,49 @@ export const register: Register = (on, options) => {
         )}
         {Svg ? (
           <Box flexDirection="column" gap={1}>
-            <Svg source={graphSvg(rows, snap.graph.lanes, marks)} alt={s.graphAlt(rows.length, base)} />
+            <Box flexDirection="column">
+              {rows.map((row, r) => {
+                const t = rowTexts(row, titles.done)
+                const isOpen = openSha === row.sha
+                const byId = chatsById(chats)
+                const here = row.here.map(id => byId.get(id)).filter((c): c is Chat => !!c)
+                const makers = row.chats.map(id => byId.get(id)).filter((c): c is Chat => !!c)
+                return (
+                  <Box key={`row-${row.sha}`} flexDirection="column">
+                    <Box flexDirection="row" alignItems="center">
+                      <Svg source={laneSvg(rows, r, snap.graph.lanes, marks)} alt={row.short} />
+                      <Box flexGrow={1} flexShrink={1}>
+                        <Button
+                          key={`commit-${row.sha}`}
+                          plain
+                          label={s.card.open(row.short)}
+                          onPress={() => update($, openCommit, x => (x === row.sha ? null : row.sha))}
+                        >
+                          <Text wrap="truncate-end">
+                            <Text mono dimColor>{row.short}</Text>{' '}
+                            {pubsOf(row, marks).map(p => (
+                              <Text key={`p-${p.key}`} bold color="#ffffff" backgroundColor={pubColor(p)}>{` ${pubName(p)} `}</Text>
+                            ))}
+                            {row.refs.map(ref => (
+                              <Text key={`r-${ref}`} bold color="#ffffff" backgroundColor={laneColor(row.lane)}>{` ${refLabel(ref)} `}</Text>
+                            ))}
+                            {here.map(c => (
+                              <Text key={`h-${c.sessionId}`} bold color="#ffffff" backgroundColor={chatColor(c)}>{` ${hereLabel(c, here.length > 1)} `}</Text>
+                            ))}
+                            {makers.map(c => (
+                              <Text key={`m-${c.sessionId}`} color={chatColor(c)}>{c.emblem || '●'}</Text>
+                            ))}{' '}
+                            <Text bold={!!t.sub}>{`${t.written ? '✦ ' : ''}${t.main}`}</Text>
+                            <Text dimColor>{` · ${row.when}`}</Text>
+                          </Text>
+                        </Button>
+                      </Box>
+                    </Box>
+                    {isOpen && commitCard(row, r, t, here, makers)}
+                  </Box>
+                )
+              })}
+            </Box>
             {cuts.length > 0 && (
               <Box flexDirection="row" gap={1} flexWrap="wrap" alignItems="center">
                 <Text dimColor>{s.cutTitle}</Text>
