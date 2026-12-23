@@ -12,6 +12,25 @@ export type Mission = {
   staleTurns: number
 }
 
+// The mission band (ex mission-band): the chat's mission as mission_update wrote it.
+export type StoryStatus = 'todo' | 'doing' | 'done' | 'blocked'
+export type Story = { id: string; title: string; detail?: string; status: StoryStatus }
+export type BandMission = {
+  // Título em linguagem simples sugerido pelo Claude; versões antigas gravaram sem ele.
+  title?: string
+  feature: string
+  ref: string
+  source: string
+  sprint: string
+  summary: string
+  emblem: string
+  stories: Story[]
+  updatedAt: number
+}
+
+// O emoji que identifica o chat entre os abertos, e desde quando (ms).
+export type Ident = { emoji: string; since: number }
+
 export type Session = {
   sessionId: string
   /** Emoji no other open conversation has (mission-band's, else one the pane picks); "" in older snapshots. */
@@ -298,6 +317,15 @@ declare module 'claude-code' {
       explanations: Shaped<Record<string, Explanation>>
       titles: Shaped<Titles>
       deleted: Deleted[]
+      // The mission band.
+      mission: Shaped<BandMission | null>
+      staleTurns: number
+      tick: number
+      userTitle: string | null
+      editing: boolean
+      ident: Ident | null
+      expanded: boolean
+      inspected: string | null
     }
   }
 }

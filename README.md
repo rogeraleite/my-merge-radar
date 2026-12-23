@@ -4,11 +4,13 @@ A pane beside the Claude Code chat that shows a Git repository's branches the wa
 
 It is for people who run several work fronts at once, each on its own branch or worktree, often with a Claude conversation per front, and then have to bring them back into `main` one by one.
 
+It also draws the **mission band** above the prompt of every chat (until 0.13 a mod of its own, [mission-band](https://github.com/rogeraleite/mission-band), now archived): see [Mission band](#mission-band).
+
 ![icon](.claude-plugin/icon.png)
 
 ## Install
 
-It is also listed in [roger-mods](https://github.com/rogeraleite/roger-mods), together with [mission-band](https://github.com/rogeraleite/mission-band): `claude plugin marketplace add rogeraleite/roger-mods`, then `claude plugin install my-merge-radar@roger-mods`.
+It is also listed in [roger-mods](https://github.com/rogeraleite/roger-mods): `claude plugin marketplace add rogeraleite/roger-mods`, then `claude plugin install my-merge-radar@roger-mods`.
 
 In Claude Code (2.1.275 or later):
 
@@ -28,13 +30,13 @@ Requirements: Git and Python 3 on the `PATH`. The FlutterFlow CLI is optional (s
 
 ## What the pane shows
 
-- At the top, every Claude chat open on the machine, any project, each with a small moving mark: a spinning arc while it works, a pulsing `!` while it waits for your permission, a pulsing `?` while it waits for your answer to a question, a still dot once it finished and waits for your next message, with how long it has been so. Pressing one opens a card with its project, its state, what it is doing now, its current story and its running subagents. What a chat is doing comes from mission-band 0.10.0 or later, running in that chat; without it the card shows only the state.
+- At the top, every Claude chat open on the machine, any project, each with a small moving mark: a spinning arc while it works, a pulsing `!` while it waits for your permission, a pulsing `?` while it waits for your answer to a question, a still dot once it finished and waits for your next message, with how long it has been so. Pressing one opens a card with its project, its state, what it is doing now, its current story and its running subagents. What a chat is doing is recorded by this mod's mission band in that chat (or by mission-band 0.10.0 or later); a chat that has not loaded it yet shows only the state.
 - A commit graph of `main` and the open branches, with fork and merge lines. Each commit reads first in plain language (see [Commit titles](#commit-titles)), with its technical title under it, and the graph marks the Claude conversations open in the repository:
-  - a legend lists them, each with a color, its identification emoji, its feature when it has a mission-band card, and the branch it is on;
+  - a legend lists them, each with a color, its identification emoji, its feature when it has a mission card, and the branch it is on;
   - a ring in the conversation's color around a commit's dot, and its emoji beside the commit, mark a commit that conversation made;
   - a filled tag in its color (`◀ 🧾 name`) marks the commit where it is now: the tip of its branch.
   - each commit is a row you can press: it opens a card under it saying what happened (a commit on which branch, or a merge that brings one branch into another), the technical title, what runs it, and which open chat each emoji stands for, with the full names of the branches and chats the row's tags cut, and a button to copy the hash.
-- Every open conversation is named by an emoji no other open conversation has, then its title (`🦊 Fixing the login`), everywhere in the pane. mission-band picks the emoji and puts it in the conversation's real title; the pane applies the same rule (the first to take an emoji keeps it, a conversation asking for a taken one gets a free one), so conversations without mission-band are told apart too.
+- Every open conversation is named by an emoji no other open conversation has, then its title (`🦊 Fixing the login`), everywhere in the pane. The mission band picks the emoji and puts it in the conversation's real title; the pane applies the same rule (the first to take an emoji keeps it, a conversation asking for a taken one gets a free one), so conversations without a mission are told apart too.
 - Where the project is published, when the repository records it (see [Publications](#publications)): a line for each environment with how many commits of `main` it does not have yet, a `🚀 Pilot` tag on the commit it runs, and an orange bar beside the commits it lacks. Branches already merged say whether they are in it.
 - For each open branch, first what it is about:
   - the sprint's title and goal, when the project keeps a sprint `status.md` (the goal comes from its `## Goal` / `## Objective` / `## Objetivo` section, or the `plan.md` next to it), and the branch description set with `git branch --edit-description`;
@@ -142,7 +144,7 @@ In a Git repository, the mod also asks every Claude conversation to say when it 
 
 The last lines are Claude's recommendations for moving the project forward: the one next step, what can wait and what is not worth doing any more, each with a short reason, based on the conversation and the project's backlog or plan.
 
-While something still depends on the chat, the card says **⏳ DO NOT CLOSE THIS CHAT YET**, with what is missing, what it needs from you and the recommended next step. The emoji is the one mission-band gave the chat; without mission-band there is none.
+While something still depends on the chat, the card says **⏳ DO NOT CLOSE THIS CHAT YET**, with what is missing, what it needs from you and the recommended next step. The emoji is the one the mission band gave the chat; without one there is none.
 
 The `chatClosing` option, in `/plugin`, sets how far it goes:
 
@@ -207,7 +209,7 @@ The state dir comes from an environment variable whose name ends in `_HARNESS_ST
 
 ### Mission cards
 
-When a conversation leaves a card in `~/.claude/mission-band/sessions/<session id>.json` (the mission-band plugin writes one), the pane shows it under that conversation: the feature with its ID (`ref`) and source file (`source`) when given, the sprint, how long ago it was updated, and one square per story (□ to do, ◧ in progress, ■ done, ▨ blocked) with the story in progress. A card updated more than 3 working turns ago is marked stale. Only open conversations are read.
+When a conversation leaves a card in `~/.claude/mission-band/sessions/<session id>.json` (the mission band writes one), the pane shows it under that conversation: the feature with its ID (`ref`) and source file (`source`) when given, the sprint, how long ago it was updated, and one square per story (□ to do, ◧ in progress, ■ done, ▨ blocked) with the story in progress. A card updated more than 3 working turns ago is marked stale. Only open conversations are read.
 
 ```json
 { "sessionId": "…", "feature": "Config cascade", "ref": "V6-006", "source": "docs/plan.md#cascade",
@@ -231,3 +233,15 @@ Painel ao lado do chat do Claude Code que mostra as branches de um repositório 
 ## License
 
 [MIT](LICENSE)
+
+## Mission band
+
+A band above the prompt of every chat with the chat's mission, outlined in the chat's color in the radar (the color of its ◀ tag and rings), so you find the chat at a glance; neutral until the radar has seen the chat.
+
+- First line: the emoji and the chat's title in plain language, whole, then ✏️ and 📡 Radar.
+- Second line: done/total, one square per story (□ to do, ◧ in progress, ■ done, ▨ blocked), then the summary cut with …. Pressing (or hovering) a square shows the story it stands for; pressing the summary opens the rest: the technical name, the sprint, how long ago it was updated, the source file, the whole summary and what is being done now.
+- Claude fills it with the tool `mission_update` (`mcp__my-merge-radar__mission_update`) when a piece of work has several steps, and updates it whenever a story changes.
+- The title: Claude suggests one; press ✏️ or type `/titulo <your title>` to set yours, which always wins. Empty, it goes back to the suggested one. The title also becomes the chat's name, led by its emoji, which no other open chat has.
+- Every prompt, tool, permission request, question and stop, the chat records what it is doing and since when in `~/.claude/mission-band/activity/<session id>.json`, which the agents strip at the top of the pane shows for every open chat. The mission card goes to `~/.claude/mission-band/sessions/`, the emoji to `~/.claude/mission-band/emoji/` (the folder keeps its old name, so the chats still running mission-band and this mod read each other).
+
+To tie the band to the project's plan, create `.claude/mission-band.json` at the repository root: `{ "sources": ["docs/plan.md", "docs/plans/"] }` (an item ending in `/` stands for the `.md` files in that folder). With sources declared, a mission needs a `ref` (an ID found in a source, or `—`) and may cite `source` (a file among them, with an anchor); the band refuses an ID or a file outside them.

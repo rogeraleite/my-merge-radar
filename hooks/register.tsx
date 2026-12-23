@@ -22,6 +22,9 @@ import type {
   View,
 } from '../types'
 
+import { bandSection, bandStart, registerBand } from './band'
+import { CHAT_COLORS } from './shared'
+
 const PANE = 'my-merge-radar'
 const REFRESH_MS = 60_000
 
@@ -62,8 +65,6 @@ let inflight = false
 let inGit: Promise<boolean> | null = null
 
 const LANE_COLORS = ['#4f8fe6', '#d9822b', '#3fa46a', '#b566d6', '#d24f5a', '#2aa7b8', '#c9a227', '#7a86f0']
-// One color per open conversation, apart from the lanes' so a chat's ring does not read as a branch.
-const CHAT_COLORS = ['#e0489a', '#14a38b', '#f08c00', '#6f5bd6', '#3d8fd1', '#9c6b2f', '#c2410c', '#0f9fb3']
 const chatColor = (c: Chat) => CHAT_COLORS[c.color % CHAT_COLORS.length]
 // Publications: an environment's tag, the version's, and the bar beside commits not published yet.
 const PUB_COLOR = '#15803d'
@@ -119,7 +120,7 @@ const STRINGS = {
       doing: 'Now: ',
       story: 'Story: ',
       subagents: (n: number) => `${n} subagent(s) running`,
-      noDetail: 'No detail: mission-band has not recorded what this chat is doing yet.',
+      noDetail: 'No detail: this chat has not recorded what it is doing yet (reload it).',
       self: 'this chat',
       close: 'Close',
       open: (title: string) => `Open ${title}`,
@@ -377,7 +378,7 @@ const STRINGS = {
       doing: 'Agora: ',
       story: 'Story: ',
       subagents: (n: number) => `${n} subagente(s) rodando`,
-      noDetail: 'Sem detalhe: o mission-band ainda não registrou o que este chat está fazendo.',
+      noDetail: 'Sem detalhe: este chat ainda não registrou o que está fazendo (recarregue-o).',
       self: 'este chat',
       close: 'Fechar',
       open: (title: string) => `Abrir ${title}`,
@@ -1187,7 +1188,10 @@ function graphText(rows: GraphRow[], lanes: number, marks: GraphMarks = { titles
 }
 
 export const register: Register = (on, options) => {
+  // The mission band above the prompt (once its own mod, mission-band).
+  registerBand(on, options)
   on('session.start', async ($, e, next) => {
+    await bandStart($).catch(() => undefined)
     const lang = await resolveLang($, options.language)
     await update($, langAtom, () => lang)
     await $.command.register({ name: 'my-merge-radar', description: STRINGS[lang].commandDescription })
@@ -1198,7 +1202,8 @@ export const register: Register = (on, options) => {
   // Asks every conversation in a Git repository for commit titles that start in plain language, and to
   // say with a card when the chat can be closed.
   on('prompt.compose', async ($, e, next) => {
-    const composed = await next(e)
+    const next1 = await next(e)
+    const composed = { ...next1, sections: [...next1.sections, await bandSection($)] }
     const titles = options.commitTitles !== false
     const closing = options.chatClosing ?? 'card'
     if (!titles && closing === 'off') return composed
