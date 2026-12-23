@@ -329,7 +329,7 @@ test('the graph leads with the plain-language title and marks the open conversat
   await ui.unmount()
 })
 
-test('a cut graph label shows its full name when pressed', async ($, on) => {
+test('a cut graph label shows its full name in the commit card', async ($, on) => {
   const long = 'work/modelos-documentos-whatsapp-da-sprint-dois'
   const cutSnap: Snapshot = {
     ...SNAP,
@@ -339,14 +339,11 @@ test('a cut graph label shows its full name when pressed', async ($, on) => {
   on('state.get', ((_: unknown, e: { key: string }, next: (e: never) => unknown) =>
     e.key === 'snapshot' ? { value: { value: { shape: 'snap-4', value: cutSnap }, version: 1 } } : next(e as never)) as never)
   const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
-  expect(await ui.find({ type: 'Text', text: /Cut names:/ })).toBeTruthy()
-  const ref = await ui.find({ key: `full-ref:${long}` })
-  expect(ref?.props.label).toBe('work/modelos-documentos-whatsapp-…')
-  await ui.press({ key: `full-ref:${long}` })
-  expect(await ui.find({ type: 'Text', text: new RegExp(long) })).toBeTruthy()
-  expect((await ui.find({ key: 'full-chat:outra-id' }))?.props.label).toBe('◀ 🧾 Pondo modelos de mens…')
-  await ui.press({ key: 'full-chat:outra-id' })
-  expect(await ui.find({ type: 'Text', text: /Pondo modelos de mensagem nos documentos/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Cut names:/ })).toBeFalsy()
+  expect((await ui.find({ type: 'Text', text: /^aaa1111 / }))?.text).toContain(' work/modelos-documentos-whatsapp-… ')
+  await ui.press({ key: 'commit-aaa1111000' })
+  expect(await ui.find({ type: 'Text', text: new RegExp(`^Tip of: ${long}$`) })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Pondo modelos de mensagem nos documentos — Try the cache · made by the chat$/ })).toBeTruthy()
   await ui.unmount()
 })
 

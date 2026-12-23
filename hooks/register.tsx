@@ -34,8 +34,6 @@ const view = atom(
 const busy = atom({ plugin: 'my-merge-radar', key: 'busy' } as const, null)
 const error = atom({ plugin: 'my-merge-radar', key: 'error' } as const, null)
 const langAtom = atom({ plugin: 'my-merge-radar', key: 'lang' } as const, 'en')
-// The cut graph label whose full name shows under the graph, by its key in cutLabels.
-const fullName = atom({ plugin: 'my-merge-radar', key: 'fullName' } as const, null)
 // The graph commit whose card is open, by full hash.
 const openCommit = atom({ plugin: 'my-merge-radar', key: 'openCommit' } as const, null)
 // The open chat whose card is open in the agents strip, by session id.
@@ -111,8 +109,6 @@ const STRINGS = {
     missionStale: '⚠ stale',
     graphTitle: (b: string) => `Graph (${b} + open branches)`,
     graphAlt: (n: number, b: string) => `Graph of ${n} commits of ${b} and the open branches`,
-    cutTitle: 'Cut names:',
-    copy: 'Copy',
     agents: {
       title: (work: number, wait: number, idle: number) =>
         `Chats: ${work} working · ${wait} waiting for you · ${idle} stopped`,
@@ -371,8 +367,6 @@ const STRINGS = {
     missionStale: '⚠ desatualizada',
     graphTitle: (b: string) => `Gráfico (${b} + frentes em aberto)`,
     graphAlt: (n: number, b: string) => `Gráfico de ${n} commits da ${b} e das frentes em aberto`,
-    cutTitle: 'Nomes cortados:',
-    copy: 'Copiar',
     agents: {
       title: (work: number, wait: number, idle: number) =>
         `Chats: ${work} trabalhando · ${wait} esperando você · ${idle} parados`,
@@ -1065,30 +1059,6 @@ const refLabel = (ref: string) => cut(ref, 34)
 const hereLabel = (c: Chat, many: boolean) =>
   `◀ ${c.emblem && many ? c.emblem : `${c.emblem ? `${c.emblem} ` : ''}${cut(chatName(c), many ? 10 : 22)}`}`
 
-type CutLabel = { key: string; short: string; full: string }
-
-// The labels the graph draws cut, each once, with the name they stand for.
-function cutLabels(rows: GraphRow[], chats: Chat[]): CutLabel[] {
-  const byId = chatsById(chats)
-  const out = new Map<string, CutLabel>()
-  for (const row of rows) {
-    for (const ref of row.refs) {
-      const short = refLabel(ref)
-      if (short !== ref) out.set(`ref:${ref}`, { key: `ref:${ref}`, short, full: ref })
-    }
-    const many = row.here.length > 1
-    for (const id of row.here) {
-      const c = byId.get(id)
-      if (!c) continue
-      const short = hereLabel(c, many)
-      const full = `◀ ${c.emblem ? `${c.emblem} ` : ''}${chatName(c)}`
-      if (short !== full && !out.has(`chat:${id}`)) out.set(`chat:${id}`, { key: `chat:${id}`, short, full })
-    }
-  }
-  return [...out.values()]
-}
-
-
 const ROW_H = 26
 
 // How long, short: 45 s, 12 min, 2h 5m, 3d.
@@ -1258,7 +1228,6 @@ export const register: Register = (on, options) => {
     const working = await read($, busy)
     const problem = await read($, error)
     const sums = await read($, summaries)
-    const shownFull = await read($, fullName)
     const openSha = await read($, openCommit)
     const openSid = await read($, openAgent)
     // Only for the agents strip's durations: a snapshot with no open chat asks no clock.
@@ -1511,8 +1480,6 @@ export const register: Register = (on, options) => {
         </Box>
       )
     }
-    const cuts = Svg ? cutLabels(rows, chats) : []
-    const shown = cuts.find(c => c.key === shownFull)
     const graph = v.showGraph && rows.length > 0 && (
       <Box flexDirection="column">
         <Box flexDirection="row" gap={1} flexWrap="wrap" alignItems="center">
@@ -1597,28 +1564,6 @@ export const register: Register = (on, options) => {
                 )
               })}
             </Box>
-            {cuts.length > 0 && (
-              <Box flexDirection="row" gap={1} flexWrap="wrap" alignItems="center">
-                <Text dimColor>{s.cutTitle}</Text>
-                {cuts.map(c => (
-                  <Button
-                    key={`full-${c.key}`}
-                    plain
-                    dimColor={shownFull !== c.key}
-                    label={c.short}
-                    onPress={() => update($, fullName, x => (x === c.key ? null : c.key))}
-                  />
-                ))}
-              </Box>
-            )}
-            {shown && (
-              <Box flexDirection="row" gap={1} alignItems="center">
-                <Text wrap="wrap">
-                  → <Text bold>{shown.full}</Text>
-                </Text>
-                <Button key="full-copy" label={s.copy} onPress={press => $.ui.copy({ text: shown.full.replace(/^◀ /, ''), surface: press.surface })} />
-              </Box>
-            )}
           </Box>
         ) : (
           <Box overflowX="scroll" flexDirection="column">

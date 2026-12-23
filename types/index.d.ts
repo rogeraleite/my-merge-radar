@@ -292,7 +292,6 @@ declare module 'claude-code' {
       busy: string | null
       error: string | null
       lang: Lang
-      fullName: string | null
       openCommit: string | null
       openAgent: string | null
       summaries: Shaped<Record<string, Summary>>
