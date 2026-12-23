@@ -320,6 +320,27 @@ test('the graph leads with the plain-language title and marks the open conversat
   await ui.unmount()
 })
 
+test('a cut graph label shows its full name when pressed', async ($, on) => {
+  const long = 'work/modelos-documentos-whatsapp-da-sprint-dois'
+  const cutSnap: Snapshot = {
+    ...SNAP,
+    graph: { ...SNAP.graph, rows: SNAP.graph.rows.map((r, i) => (i === 0 ? { ...r, refs: [long] } : r)) },
+    chats: [{ ...SNAP.chats[0]!, name: '🧾 Pondo modelos de mensagem nos documentos' }],
+  }
+  on('state.get', ((_: unknown, e: { key: string }, next: (e: never) => unknown) =>
+    e.key === 'snapshot' ? { value: { value: { shape: 'snap-4', value: cutSnap }, version: 1 } } : next(e as never)) as never)
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  expect(await ui.find({ type: 'Text', text: /Cut names:/ })).toBeTruthy()
+  const ref = await ui.find({ key: `full-ref:${long}` })
+  expect(ref?.props.label).toBe('work/modelos-documentos-whatsapp-…')
+  await ui.press({ key: `full-ref:${long}` })
+  expect(await ui.find({ type: 'Text', text: new RegExp(long) })).toBeTruthy()
+  expect((await ui.find({ key: 'full-chat:outra-id' }))?.props.label).toBe('◀ 🧾 Pondo modelos de mens…')
+  await ui.press({ key: 'full-chat:outra-id' })
+  expect(await ui.find({ type: 'Text', text: /Pondo modelos de mensagem nos documentos/ })).toBeTruthy()
+  await ui.unmount()
+})
+
 test('marks the commit each publication runs and what is not published yet', async ($, on) => {
   const pub = { image: null, outside: 0, waitingCode: 1, when: '3 hours ago' }
   const published: Snapshot = {

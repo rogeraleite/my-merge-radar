@@ -32,6 +32,7 @@ Requirements: Git and Python 3 on the `PATH`. The FlutterFlow CLI is optional (s
   - a legend lists them, each with a color, its identification emoji, its feature when it has a mission-band card, and the branch it is on;
   - a ring in the conversation's color around a commit's dot, and its emoji beside the commit, mark a commit that conversation made;
   - a filled tag in its color (`◀ 🧾 name`) marks the commit where it is now: the tip of its branch.
+  - a branch or conversation tag too long for the graph is drawn cut; under the graph, **Cut names** lists each one, and pressing it shows the full name, with a button to copy it.
 - Every open conversation is named by an emoji no other open conversation has, then its title (`🦊 Fixing the login`), everywhere in the pane. mission-band picks the emoji and puts it in the conversation's real title; the pane applies the same rule (the first to take an emoji keeps it, a conversation asking for a taken one gets a free one), so conversations without mission-band are told apart too.
 - Where the project is published, when the repository records it (see [Publications](#publications)): a line for each environment with how many commits of `main` it does not have yet, a `🚀 Pilot` tag on the commit it runs, and an orange bar beside the commits it lacks. Branches already merged say whether they are in it.
 - For each open branch, first what it is about:

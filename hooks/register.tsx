@@ -33,6 +33,8 @@ const view = atom(
 const busy = atom({ plugin: 'my-merge-radar', key: 'busy' } as const, null)
 const error = atom({ plugin: 'my-merge-radar', key: 'error' } as const, null)
 const langAtom = atom({ plugin: 'my-merge-radar', key: 'lang' } as const, 'en')
+// The cut graph label whose full name shows under the graph, by its key in cutLabels.
+const fullName = atom({ plugin: 'my-merge-radar', key: 'fullName' } as const, null)
 const summaries = atom(
   { plugin: 'my-merge-radar', key: 'summaries' } as const,
   {} as Record<string, Summary>,
@@ -104,6 +106,8 @@ const STRINGS = {
     missionStale: '⚠ stale',
     graphTitle: (b: string) => `Graph (${b} + open branches)`,
     graphAlt: (n: number, b: string) => `Graph of ${n} commits of ${b} and the open branches`,
+    cutTitle: 'Cut names:',
+    copy: 'Copy',
     chatsTitle: 'Open conversations in this repository:',
     chatsKey: 'ring on a dot = commit that conversation made · filled tag = where it is now · ✦ = title written by Claude Haiku',
     pubWaiting: (n: number, code: number, b: string) =>
@@ -332,6 +336,8 @@ const STRINGS = {
     missionStale: '⚠ desatualizada',
     graphTitle: (b: string) => `Gráfico (${b} + frentes em aberto)`,
     graphAlt: (n: number, b: string) => `Gráfico de ${n} commits da ${b} e das frentes em aberto`,
+    cutTitle: 'Nomes cortados:',
+    copy: 'Copiar',
     chatsTitle: 'Chats abertos neste repositório:',
     chatsKey: 'anel na bolinha = commit feito por aquele chat · etiqueta cheia = onde ele está agora · ✦ = título escrito pelo Claude Haiku',
     pubWaiting: (n: number, code: number, b: string) =>
@@ -989,6 +995,34 @@ function chatsById(chats: Chat[]): Map<string, Chat> {
 
 const pubsOf = (row: GraphRow, marks: GraphMarks) => (marks.pubs ?? []).filter(p => row.live?.includes(p.key))
 
+// The graph's labels as drawn: a branch name, and the tag of an open conversation on the commit.
+const refLabel = (ref: string) => cut(ref, 34)
+const hereLabel = (c: Chat, many: boolean) =>
+  `◀ ${c.emblem && many ? c.emblem : `${c.emblem ? `${c.emblem} ` : ''}${cut(chatName(c), many ? 10 : 22)}`}`
+
+type CutLabel = { key: string; short: string; full: string }
+
+// The labels the graph draws cut, each once, with the name they stand for.
+function cutLabels(rows: GraphRow[], chats: Chat[]): CutLabel[] {
+  const byId = chatsById(chats)
+  const out = new Map<string, CutLabel>()
+  for (const row of rows) {
+    for (const ref of row.refs) {
+      const short = refLabel(ref)
+      if (short !== ref) out.set(`ref:${ref}`, { key: `ref:${ref}`, short, full: ref })
+    }
+    const many = row.here.length > 1
+    for (const id of row.here) {
+      const c = byId.get(id)
+      if (!c) continue
+      const short = hereLabel(c, many)
+      const full = `◀ ${c.emblem ? `${c.emblem} ` : ''}${chatName(c)}`
+      if (short !== full && !out.has(`chat:${id}`)) out.set(`chat:${id}`, { key: `chat:${id}`, short, full })
+    }
+  }
+  return [...out.values()]
+}
+
 // Text widths in the SVG are estimates: an emoji counts as two characters.
 const textW = (text: string, per: number) => [...text].reduce((n, ch) => n + (ch.codePointAt(0)! > 0x2400 ? 2 : 1), 0) * per
 
@@ -1053,7 +1087,7 @@ function graphSvg(rows: GraphRow[], lanes: number, marks: GraphMarks = { titles:
       tx += w + 6
     }
     for (const ref of row.refs) {
-      const label = cut(ref, 34)
+      const label = refLabel(ref)
       const w = textW(label, 6.4) + 10
       parts.push(`<rect x="${tx}" y="${cy - 8}" width="${w}" height="16" rx="8" fill="${color(row.lane)}"/>`)
       parts.push(`<text x="${tx + 5}" y="${cy + 4}" ${sans} font-size="11" font-weight="600" fill="#ffffff">${esc(label)}</text>`)
@@ -1064,7 +1098,7 @@ function graphSvg(rows: GraphRow[], lanes: number, marks: GraphMarks = { titles:
       const c = byId.get(id)
       if (!c) continue
       // With more than one conversation on the commit, the emblem alone: the legend has the names.
-      const label = `◀ ${c.emblem && row.here.length > 1 ? c.emblem : `${c.emblem ? `${c.emblem} ` : ''}${cut(chatName(c), row.here.length > 1 ? 10 : 22)}`}`
+      const label = hereLabel(c, row.here.length > 1)
       const w = textW(label, 6.4) + 10
       parts.push(`<rect x="${tx}" y="${cy - 8}" width="${w}" height="16" rx="3" fill="${chatColor(c)}"/>`)
       parts.push(`<text x="${tx + 5}" y="${cy + 4}" ${sans} font-size="11" font-weight="600" fill="#ffffff">${esc(label)}</text>`)
@@ -1167,6 +1201,7 @@ export const register: Register = (on, options) => {
     const working = await read($, busy)
     const problem = await read($, error)
     const sums = await read($, summaries)
+    const shownFull = await read($, fullName)
     const exps = await read($, explanations)
     const gone = await read($, deletedAtom)
     const titles = await read($, titlesAtom)
@@ -1378,6 +1413,8 @@ export const register: Register = (on, options) => {
       return `${inside.length ? s.pubIn(inside.join(', ')) : ''}${missing.length ? s.pubNotIn(missing.join(', ')) : ''}`
     }
     const missing = untitled(rows, titles.done).length
+    const cuts = Svg ? cutLabels(rows, chats) : []
+    const shown = cuts.find(c => c.key === shownFull)
     const graph = v.showGraph && rows.length > 0 && (
       <Box flexDirection="column">
         <Box flexDirection="row" gap={1} flexWrap="wrap" alignItems="center">
@@ -1418,7 +1455,31 @@ export const register: Register = (on, options) => {
           </Box>
         )}
         {Svg ? (
-          <Svg source={graphSvg(rows, snap.graph.lanes, marks)} alt={s.graphAlt(rows.length, base)} />
+          <Box flexDirection="column" gap={1}>
+            <Svg source={graphSvg(rows, snap.graph.lanes, marks)} alt={s.graphAlt(rows.length, base)} />
+            {cuts.length > 0 && (
+              <Box flexDirection="row" gap={1} flexWrap="wrap" alignItems="center">
+                <Text dimColor>{s.cutTitle}</Text>
+                {cuts.map(c => (
+                  <Button
+                    key={`full-${c.key}`}
+                    plain
+                    dimColor={shownFull !== c.key}
+                    label={c.short}
+                    onPress={() => update($, fullName, x => (x === c.key ? null : c.key))}
+                  />
+                ))}
+              </Box>
+            )}
+            {shown && (
+              <Box flexDirection="row" gap={1} alignItems="center">
+                <Text wrap="wrap">
+                  → <Text bold>{shown.full}</Text>
+                </Text>
+                <Button key="full-copy" label={s.copy} onPress={press => $.ui.copy({ text: shown.full.replace(/^◀ /, ''), surface: press.surface })} />
+              </Box>
+            )}
+          </Box>
         ) : (
           <Box overflowX="scroll" flexDirection="column">
             {graphText(rows, snap.graph.lanes, marks).map((line, i) => (
