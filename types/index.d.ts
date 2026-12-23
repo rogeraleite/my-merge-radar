@@ -200,6 +200,25 @@ export type Publication = {
   outside: number
 }
 
+/** An open Claude conversation on this machine, any project, and what it is doing. */
+export type Agent = {
+  sessionId: string
+  emoji: string
+  title: string
+  /** The folder name of the conversation's project. */
+  project: string
+  /** working, waiting for a permission or an answer, or stopped (waiting for the next message). */
+  state: 'working' | 'permission' | 'question' | 'idle'
+  /** Since when (ms): working since the turn started, waiting since it began to wait, stopped since it stopped. */
+  since: number | null
+  /** What it is doing now, as mission-band recorded it; null without mission-band. */
+  doing: string | null
+  subagents: number
+  /** The mission's current story, when it has one. */
+  story: string | null
+  isSelf: boolean
+}
+
 /** An open Claude conversation in this repository, as the graph marks it. */
 export type Chat = {
   sessionId: string
@@ -238,6 +257,8 @@ export type Snapshot = {
   publications?: Publication[]
   flutterflow: FlutterFlow | null
   sessionsTotal: number
+  /** Every open conversation on the machine; absent in snapshots older than 0.13.0. */
+  agents?: Agent[]
   generatedAt: string
   pulse: Pulse
   ledger: Ledger
@@ -273,6 +294,7 @@ declare module 'claude-code' {
       lang: Lang
       fullName: string | null
       openCommit: string | null
+      openAgent: string | null
       summaries: Shaped<Record<string, Summary>>
       explanations: Shaped<Record<string, Explanation>>
       titles: Shaped<Titles>

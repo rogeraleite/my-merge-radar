@@ -1372,6 +1372,67 @@ def mark_chats(root, rows, sessions, commits_by_session):
                 by_full[tip]["here"].append(sid)
 
 
+# Every open conversation on the machine, whatever its project: working (since when, doing what),
+# waiting for the person (a permission or a question, since when) or stopped (since when). The
+# session file says busy or idle; mission-band, where installed, adds what the chat is doing in
+# ~/.claude/mission-band/activity/<sessionId>.json.
+ACTIVITY_DIR = os.path.join(HOME, ".claude", "mission-band", "activity")
+
+
+def iso_ms(text):
+    if not isinstance(text, str) or not text:
+        return None
+    try:
+        return int(calendar.timegm(time.strptime(text[:19], "%Y-%m-%dT%H:%M:%S")) * 1000)
+    except ValueError:
+        return None
+
+
+def agent_state(data, act):
+    """(state, since ms, doing) from a session file and its activity record (or None)."""
+    status_at = data.get("statusUpdatedAt") or data.get("updatedAt")
+    act = act if isinstance(act, dict) else {}
+    a_state, a_since, a_at = act.get("state"), iso_ms(act.get("since")), iso_ms(act.get("updatedAt"))
+    doing = str(act.get("doing") or "")[:120] or None
+    fresh = a_at is not None and (status_at is None or a_at >= status_at - 5000)
+    if a_state in ("permission", "question") and fresh:
+        return a_state, a_since, doing
+    if data.get("status") == "idle":
+        return "idle", status_at, doing if a_state == "idle" else None
+    if a_state == "working":
+        return "working", a_since or status_at, doing
+    return "working", status_at, None
+
+
+def agents(self_id):
+    every = open_sessions()
+    emojis = chat_emojis([emoji_claim(d) for d in every])
+    order = {"permission": 0, "question": 0, "working": 1, "idle": 2}
+    out = []
+    for data in every:
+        sid = data.get("sessionId")
+        try:
+            act = json.load(open(os.path.join(ACTIVITY_DIR, f"{sid}.json"), encoding="utf-8"))
+        except (OSError, ValueError):
+            act = None
+        state, since, doing = agent_state(data, act)
+        emoji = emojis.get(sid, "")
+        title = strip_emoji(data.get("name") or "") or (sid or "")[:8]
+        mission = mission_card(sid) or {}
+        now_story = next((x for x in mission.get("stories") or [] if x.get("status") == "blocked"), None) or \
+            next((x for x in mission.get("stories") or [] if x.get("status") == "doing"), None)
+        out.append({
+            "sessionId": sid, "emoji": emoji, "title": title,
+            "project": os.path.basename((data.get("cwd") or "").rstrip("/")),
+            "state": state, "since": since, "doing": doing,
+            "subagents": int((act or {}).get("subagents") or 0) if state == "working" else 0,
+            "story": now_story.get("title") if now_story else None,
+            "isSelf": sid == self_id,
+        })
+    out.sort(key=lambda a: (order.get(a["state"], 3), -(a["since"] or 0)))
+    return out
+
+
 def chat_list(sessions):
     chats = []
     for i, s in enumerate(sorted(sessions, key=lambda x: x["sessionId"] or "")):
@@ -1586,6 +1647,7 @@ def snapshot(cwd, self_id, ff_ttl, ledger=None):
         "merged": merged,
         "graph": the_graph,
         "chats": chat_list(sessions),
+        "agents": agents(self_id),
         "publications": pubs,
         "flutterflow": flutterflow(root, ff_ttl),
         "sessionsTotal": len(sessions),

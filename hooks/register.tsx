@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, Register, Timer } from 'claude-code'
 
 import type {
+  Agent,
   Branch,
   Chat,
   Deleted,
@@ -37,6 +38,8 @@ const langAtom = atom({ plugin: 'my-merge-radar', key: 'lang' } as const, 'en')
 const fullName = atom({ plugin: 'my-merge-radar', key: 'fullName' } as const, null)
 // The graph commit whose card is open, by full hash.
 const openCommit = atom({ plugin: 'my-merge-radar', key: 'openCommit' } as const, null)
+// The open chat whose card is open in the agents strip, by session id.
+const openAgent = atom({ plugin: 'my-merge-radar', key: 'openAgent' } as const, null)
 const summaries = atom(
   { plugin: 'my-merge-radar', key: 'summaries' } as const,
   {} as Record<string, Summary>,
@@ -110,6 +113,21 @@ const STRINGS = {
     graphAlt: (n: number, b: string) => `Graph of ${n} commits of ${b} and the open branches`,
     cutTitle: 'Cut names:',
     copy: 'Copy',
+    agents: {
+      title: (work: number, wait: number, idle: number) =>
+        `Chats: ${work} working · ${wait} waiting for you · ${idle} stopped`,
+      key: 'spinning = working · ! = asks permission · ? = asks you a question · still dot = finished, waits for your message',
+      state: (state: Agent['state'], dur: string) =>
+        state === 'working' ? `Working for ${dur}` : state === 'permission' ? `Waiting for your permission for ${dur}`
+          : state === 'question' ? `Waiting for your answer for ${dur}` : `Finished ${dur} ago and waits for your message`,
+      doing: 'Now: ',
+      story: 'Story: ',
+      subagents: (n: number) => `${n} subagent(s) running`,
+      noDetail: 'No detail: mission-band has not recorded what this chat is doing yet.',
+      self: 'this chat',
+      close: 'Close',
+      open: (title: string) => `Open ${title}`,
+    },
     card: {
       merge: (from: string | null, into: string | null) =>
         from && into ? `Merge: brings ${from} into ${into}` : from ? `Merge: brings ${from}` : into ? `Merge into ${into}` : 'Merge of two lines',
@@ -355,6 +373,21 @@ const STRINGS = {
     graphAlt: (n: number, b: string) => `Gráfico de ${n} commits da ${b} e das frentes em aberto`,
     cutTitle: 'Nomes cortados:',
     copy: 'Copiar',
+    agents: {
+      title: (work: number, wait: number, idle: number) =>
+        `Chats: ${work} trabalhando · ${wait} esperando você · ${idle} parados`,
+      key: 'girando = trabalhando · ! = pede permissão · ? = fez uma pergunta · bolinha parada = terminou e espera a sua mensagem',
+      state: (state: Agent['state'], dur: string) =>
+        state === 'working' ? `Trabalhando há ${dur}` : state === 'permission' ? `Esperando a sua permissão há ${dur}`
+          : state === 'question' ? `Esperando a sua resposta há ${dur}` : `Terminou há ${dur} e espera a sua mensagem`,
+      doing: 'Agora: ',
+      story: 'Story: ',
+      subagents: (n: number) => `${n} subagente(s) rodando`,
+      noDetail: 'Sem detalhe: o mission-band ainda não registrou o que este chat está fazendo.',
+      self: 'este chat',
+      close: 'Fechar',
+      open: (title: string) => `Abrir ${title}`,
+    },
     card: {
       merge: (from: string | null, into: string | null) =>
         from && into ? `Merge: traz ${from} para ${into}` : from ? `Merge: traz ${from}` : into ? `Merge em ${into}` : 'Merge de duas linhas',
@@ -1058,6 +1091,35 @@ function cutLabels(rows: GraphRow[], chats: Chat[]): CutLabel[] {
 
 const ROW_H = 26
 
+// How long, short: 45 s, 12 min, 2h 5m, 3d.
+export function span(ms: number): string {
+  const sec = Math.max(0, Math.round(ms / 1000))
+  if (sec < 60) return `${sec} s`
+  const min = Math.floor(sec / 60)
+  if (min < 60) return `${min} min`
+  const h = Math.floor(min / 60)
+  if (h < 24) return min % 60 ? `${h}h ${min % 60}m` : `${h}h`
+  return `${Math.floor(h / 24)}d`
+}
+
+const WAIT_COLOR = '#f59e0b'
+const WORK_COLOR = '#4f8fe6'
+
+// A small moving mark per chat: a spinning arc while it works, a pulsing ! or ? while it waits for
+// a permission or an answer, a still dot once it stopped. SMIL runs even where the Svg is an image.
+export function agentIcon(state: Agent['state']): string {
+  const open = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">'
+  if (state === 'working') {
+    return `${open}<circle cx="8" cy="8" r="6" fill="none" stroke="${WORK_COLOR}" stroke-opacity="0.25" stroke-width="2.5"/><path d="M8 2 A6 6 0 0 1 14 8" fill="none" stroke="${WORK_COLOR}" stroke-width="2.5" stroke-linecap="round"><animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur="1s" repeatCount="indefinite"/></path></svg>`
+  }
+  if (state === 'permission' || state === 'question') {
+    const mark = state === 'permission' ? '!' : '?'
+    return `${open}<circle cx="8" cy="8" r="7" fill="${WAIT_COLOR}"><animate attributeName="opacity" values="1;0.35;1" dur="1.2s" repeatCount="indefinite"/></circle><text x="8" y="12" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="700" fill="#ffffff">${mark}</text></svg>`
+  }
+  return `${open}<circle cx="8" cy="8" r="4" fill="#9aa3af"/></svg>`
+}
+const AGENT_GLYPH: Record<Agent['state'], string> = { working: '◐', permission: '!', question: '?', idle: '·' }
+
 // One row's rails, ring and dot: the curves from the row above end here and those to the row below
 // start here, each slice clipping its half, so the rows stacked read as one graph.
 function laneSvg(rows: GraphRow[], r: number, lanes: number, marks: GraphMarks): string {
@@ -1198,6 +1260,9 @@ export const register: Register = (on, options) => {
     const sums = await read($, summaries)
     const shownFull = await read($, fullName)
     const openSha = await read($, openCommit)
+    const openSid = await read($, openAgent)
+    // Only for the agents strip's durations: a snapshot with no open chat asks no clock.
+    const nowMs = snap?.agents?.length ? await $.clock.now() : 0
     const exps = await read($, explanations)
     const gone = await read($, deletedAtom)
     const titles = await read($, titlesAtom)
@@ -1834,10 +1899,57 @@ export const register: Register = (on, options) => {
     }
 
     const merged = snap.merged
+    const team = snap.agents ?? []
+    const waiting = team.filter(a => a.state === 'permission' || a.state === 'question').length
+    const busyN = team.filter(a => a.state === 'working').length
+    const picked = team.find(a => a.sessionId === openSid)
+    const agentCard = (a: Agent) => (
+      <Box key={`agent-card-${a.sessionId}`} flexDirection="column" borderStyle="round" paddingX={1}
+        borderColor={a.state === 'working' ? WORK_COLOR : a.state === 'idle' ? 'subtle' : WAIT_COLOR}>
+        <Text wrap="wrap">
+          <Text bold>{`${a.emoji ? `${a.emoji} ` : ''}${a.title}`}</Text>
+          <Text dimColor>{` · ${a.project}${a.isSelf ? ` · ${s.agents.self}` : ''}`}</Text>
+        </Text>
+        <Text wrap="wrap" color={a.state === 'permission' || a.state === 'question' ? 'warning' : undefined}>
+          {s.agents.state(a.state, a.since ? span(nowMs - a.since) : '?')}
+        </Text>
+        {a.state !== 'idle' && a.doing && <Text wrap="wrap">{s.agents.doing}{a.doing}</Text>}
+        {a.state === 'working' && !a.doing && <Text dimColor wrap="wrap">{s.agents.noDetail}</Text>}
+        {a.story && <Text dimColor wrap="wrap">{s.agents.story}{a.story}</Text>}
+        {a.subagents > 0 && <Text dimColor>{s.agents.subagents(a.subagents)}</Text>}
+        <Box flexDirection="row">
+          <Button key={`agent-close-${a.sessionId}`} label={s.agents.close} onPress={() => update($, openAgent, () => null)} />
+        </Box>
+      </Box>
+    )
+    const agentsStrip = team.length > 0 && (
+      <Box flexDirection="column">
+        <Text dimColor={waiting === 0} color={waiting > 0 ? 'warning' : undefined}>
+          {s.agents.title(busyN, waiting, team.length - busyN - waiting)}
+        </Text>
+        <Box flexDirection="row" gap={1} flexWrap="wrap" alignItems="center">
+          {team.map(a => (
+            <Box key={`agent-${a.sessionId}`} flexDirection="row" alignItems="center">
+              {Svg && <Svg source={agentIcon(a.state)} alt={a.state} width={16} height={16} />}
+              <Button
+                key={`agent-open-${a.sessionId}`}
+                plain
+                dimColor={a.state === 'idle' && openSid !== a.sessionId}
+                label={`${Svg ? '' : `${AGENT_GLYPH[a.state]} `}${a.emoji || '●'} ${a.since ? span(nowMs - a.since) : ''}`.trim()}
+                onPress={() => update($, openAgent, x => (x === a.sessionId ? null : a.sessionId))}
+              />
+            </Box>
+          ))}
+        </Box>
+        <Text dimColor wrap="wrap">{s.agents.key}</Text>
+        {picked && agentCard(picked)}
+      </Box>
+    )
     return (
       <Box flexDirection="column" gap={1}>
         {toolbar}
         {problem && <Text color="error">{problem}</Text>}
+        {agentsStrip}
         {header}
         {pulse}
         {published}

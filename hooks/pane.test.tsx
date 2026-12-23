@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { Snapshot } from '../types'
 
-import { mergeParts } from './register'
+import { agentIcon, mergeParts, span } from './register'
 
 const PANE = {
   plugin: 'my-merge-radar',
@@ -415,6 +415,49 @@ test('plain-language titles: Claude Haiku writes them for the commits that have 
   expect(await until(async () => kept)).toEqual({ bbb2222000: 'Cache keeps the last search — fast' })
   expect((await ui.find({ key: 'titles' }))?.props.label).toBe('Plain-language titles (1)')
   await ui.unmount()
+})
+
+test('every open chat shows a moving mark, how long, and a card with what it is doing', async ($, on) => {
+  const now = 10_000_000
+  const withAgents: Snapshot = {
+    ...SNAP,
+    agents: [
+      { sessionId: 'w1', emoji: '🎸', title: 'Pondo modelos', project: 'anestesio', state: 'permission', since: now - 3 * 60_000, doing: 'quer rodando git push', subagents: 0, story: null, isSelf: false },
+      { sessionId: 'w2', emoji: '🪴', title: 'Radar', project: 'anestesio', state: 'working', since: now - 12 * 60_000, doing: 'Roda os testes', subagents: 2, story: 'Indicador animado', isSelf: true },
+      { sessionId: 'w3', emoji: '🍋', title: 'Outro', project: 'articula-core', state: 'idle', since: now - 2 * 3_600_000, doing: null, subagents: 0, story: null, isSelf: false },
+    ],
+  }
+  on('clock.now', () => ({ value: now }) as never)
+  on('state.get', ((_: unknown, e: { key: string }, next: (e: never) => unknown) =>
+    e.key === 'snapshot' ? { value: { value: { shape: 'snap-4', value: withAgents }, version: 1 } } : seed('pt')(_, e, next)) as never)
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  expect(await ui.find({ type: 'Text', text: /^Chats: 1 trabalhando · 1 esperando você · 1 parados$/ })).toBeTruthy()
+  expect((await ui.find({ key: 'agent-open-w1' }))?.props.label).toBe('🎸 3 min')
+  expect((await ui.find({ key: 'agent-open-w3' }))?.props.label).toBe('🍋 2h')
+  const icons = (await ui.findAll({ type: 'Svg' })).map(x => String(x.props.source))
+  expect(icons.some(x => x.includes('animateTransform'))).toBe(true)
+  expect(icons.some(x => x.includes('>!</text>'))).toBe(true)
+  await ui.press({ key: 'agent-open-w2' })
+  expect(await ui.find({ type: 'Text', text: /^Trabalhando há 12 min$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Agora: Roda os testes$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^2 subagente\(s\) rodando$/ })).toBeTruthy()
+  await ui.press({ key: 'agent-open-w1' })
+  expect(await ui.find({ type: 'Text', text: /^Esperando a sua permissão há 3 min$/ })).toBeTruthy()
+  await ui.press({ key: 'agent-close-w1' })
+  expect(await ui.find({ type: 'Text', text: /^Esperando a sua permissão/ })).toBeFalsy()
+  await ui.unmount()
+
+  const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await term.find({ key: 'agent-open-w1' }))?.props.label).toBe('! 🎸 3 min')
+  await term.unmount()
+})
+
+test('span says how long, short', () => {
+  expect(span(45_000)).toBe('45 s')
+  expect(span(12 * 60_000)).toBe('12 min')
+  expect(span(125 * 60_000)).toBe('2h 5m')
+  expect(span(3 * 86_400_000)).toBe('3d')
+  expect(agentIcon('idle')).not.toContain('animate')
 })
 
 test('a merge commit says which branch it brought into which', async () => {

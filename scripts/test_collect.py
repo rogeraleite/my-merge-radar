@@ -86,3 +86,26 @@ class Publications(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AgentState(unittest.TestCase):
+    def test_permission_wins_while_fresh(self):
+        data = {"status": "idle", "statusUpdatedAt": 1798000000000}
+        act = {"state": "permission", "since": "2026-12-23T10:00:00Z", "updatedAt": "2026-12-23T10:00:00Z", "doing": "quer rodar git push"}
+        state, since, doing = collect.agent_state(data, act)
+        self.assertEqual((state, doing), ("permission", "quer rodar git push"))
+        self.assertEqual(since, collect.iso_ms("2026-12-23T10:00:00Z"))
+
+    def test_old_question_gives_way_to_idle(self):
+        data = {"status": "idle", "statusUpdatedAt": collect.iso_ms("2026-12-23T11:00:00Z")}
+        act = {"state": "question", "since": "2026-12-23T10:00:00Z", "updatedAt": "2026-12-23T10:00:00Z"}
+        self.assertEqual(collect.agent_state(data, act)[:2], ("idle", collect.iso_ms("2026-12-23T11:00:00Z")))
+
+    def test_working_since_the_turn_started(self):
+        data = {"status": "busy", "statusUpdatedAt": collect.iso_ms("2026-12-23T10:05:00Z")}
+        act = {"state": "working", "since": "2026-12-23T10:00:00Z", "updatedAt": "2026-12-23T10:06:00Z", "doing": "Roda os testes"}
+        self.assertEqual(collect.agent_state(data, act), ("working", collect.iso_ms("2026-12-23T10:00:00Z"), "Roda os testes"))
+
+    def test_without_mission_band(self):
+        data = {"status": "busy", "statusUpdatedAt": 5}
+        self.assertEqual(collect.agent_state(data, None), ("working", 5, None))
