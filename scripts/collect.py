@@ -1407,7 +1407,6 @@ def agent_state(data, act):
 def agents(self_id):
     every = open_sessions()
     emojis = chat_emojis([emoji_claim(d) for d in every])
-    order = {"permission": 0, "question": 0, "working": 1, "idle": 2}
     out = []
     for data in every:
         sid = data.get("sessionId")
@@ -1429,7 +1428,8 @@ def agents(self_id):
             "story": now_story.get("title") if now_story else None,
             "isSelf": sid == self_id,
         })
-    out.sort(key=lambda a: (order.get(a["state"], 3), -(a["since"] or 0)))
+    # Longest running first; a chat with no start time goes last.
+    out.sort(key=lambda a: (a["since"] is None, a["since"] or 0))
     return out
 
 

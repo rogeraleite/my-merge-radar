@@ -1849,7 +1849,8 @@ export const register: Register = (on, options) => {
     }
 
     const merged = snap.merged
-    const team = snap.agents ?? []
+    // Longest running first: the oldest `since` leads; a chat with no start time goes last.
+    const team = [...(snap.agents ?? [])].sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity))
     const waiting = team.filter(a => a.state === 'permission' || a.state === 'question').length
     const busyN = team.filter(a => a.state === 'working').length
     const picked = team.find(a => a.sessionId === openSid)

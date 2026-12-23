@@ -431,6 +431,9 @@ test('every open chat shows a moving mark, how long, and a card with what it is 
   expect(await ui.find({ type: 'Text', text: /^Chats: 1 trabalhando · 1 esperando você · 1 parados$/ })).toBeTruthy()
   expect((await ui.find({ key: 'agent-open-w1' }))?.props.label).toBe('🎸 3 min')
   expect((await ui.find({ key: 'agent-open-w3' }))?.props.label).toBe('🍋 2h')
+  // Longest running first, whatever the state: 2h, then 12 min, then 3 min.
+  const chips = (await ui.findAll({ type: 'Button' })).map(b => String(b.key ?? '')).filter(k => k.startsWith('agent-open-'))
+  expect(chips).toEqual(['agent-open-w3', 'agent-open-w2', 'agent-open-w1'])
   const icons = (await ui.findAll({ type: 'Svg' })).map(x => String(x.props.source))
   expect(icons.some(x => x.includes('animateTransform'))).toBe(true)
   expect(icons.some(x => x.includes('>!</text>'))).toBe(true)
