@@ -358,6 +358,23 @@ test('a long graph shows 60 commits and a button that shows the next ones', asyn
   await ui.unmount()
 })
 
+test('the graph reaches down to the latest commit of every open chat', async ($, on) => {
+  const many = Array.from({ length: 130 }, (_, i) => ({
+    ...SNAP.graph.rows[2]!, sha: `s${String(i).padStart(9, '0')}`, short: `s${i}`, subject: `commit ${i}`,
+    chats: i === 99 ? ['outra-id'] : [],
+  }))
+  const deep: Snapshot = { ...SNAP, graph: { lanes: 1, rows: many, reach: 100 } }
+  on('state.get', ((_: unknown, e: { key: string }, next: (e: never) => unknown) =>
+    e.key === 'snapshot' ? { value: { value: { shape: 'snap-4', value: deep }, version: 1 } } : seed('en')(_, e, next)) as never)
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  expect((await ui.find({ key: `commit-${many[99]!.sha}` }))?.props.label).toBe('🧾 commit 99')
+  expect(await ui.find({ key: `commit-${many[100]!.sha}` })).toBeFalsy()
+  expect(await ui.find({ key: 'graph-less' })).toBeFalsy()
+  await ui.press({ key: 'graph-more' })
+  expect(await ui.find({ key: `commit-${many[129]!.sha}` })).toBeTruthy()
+  await ui.unmount()
+})
+
 test('a cut graph label shows its full name in the commit card', async ($, on) => {
   const long = 'work/modelos-documentos-whatsapp-da-sprint-dois'
   const cutSnap: Snapshot = {

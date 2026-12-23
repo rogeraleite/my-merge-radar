@@ -84,6 +84,23 @@ class Publications(unittest.TestCase):
         self.assertEqual((pubs["version"]["label"], pubs["version"]["sha"]), ("v1.0.0", one))
 
 
+class ReachChats(unittest.TestCase):
+    def rows(self, n, chats):
+        return [{"lane": 0, "segs": [[0, 0]], "chats": chats.get(i, [])} for i in range(n)]
+
+    def test_keeps_the_asked_rows_when_every_chat_is_above(self):
+        g = collect.reach_chats({"rows": self.rows(300, {3: ["a"]}), "lanes": 1}, 61)
+        self.assertEqual((len(g["rows"]), g["reach"]), (61, 4))
+
+    def test_reaches_down_to_the_latest_commit_of_each_chat(self):
+        # Chat a's latest commit is row 5; chat b's is row 150 (its older one at 200 does not count).
+        g = collect.reach_chats({"rows": self.rows(300, {5: ["a"], 150: ["b"], 200: ["b"]}), "lanes": 1}, 61)
+        self.assertEqual((len(g["rows"]), g["reach"]), (152, 151))
+
+    def test_no_chat_no_reach(self):
+        g = collect.reach_chats({"rows": self.rows(10, {}), "lanes": 1}, 61)
+        self.assertEqual((len(g["rows"]), g["reach"]), (10, 0))
+
 if __name__ == "__main__":
     unittest.main()
 

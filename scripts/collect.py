@@ -32,6 +32,8 @@ HOME = os.path.expanduser("~")
 TMP = tempfile.gettempdir()
 MAX_COMMITS_PER_BRANCH = 30
 GRAPH_COMMITS = 90
+# How far down the graph reads to reach the latest commit of every open conversation.
+GRAPH_REACH_CAP = 400
 DIFF_LIMIT = 90_000
 
 MSG = {
@@ -1445,9 +1447,9 @@ def chat_list(sessions):
     return chats
 
 
-def graph(root, base, refs, labels):
+def graph(root, base, refs, labels, n=None):
     fmt = "%H\x1f%P\x1f%h\x1f%s\x1f%cr\x1f%an"
-    code, out, _ = git(root, "log", "--topo-order", f"--format={fmt}", f"-n{GRAPH_COMMITS}", base, *refs)
+    code, out, _ = git(root, "log", "--topo-order", f"--format={fmt}", f"-n{n or GRAPH_COMMITS}", base, *refs)
     if code != 0:
         return {"rows": [], "lanes": 0}
     commits = []
@@ -1505,13 +1507,30 @@ def graph(root, base, refs, labels):
             else:
                 segs.append([j, end])
         row["segs"] = segs
-    width = 1
-    for row in rows:
-        width = max([width, row["lane"] + 1] + [max(a, b) + 1 for a, b in row["segs"]])
     for row in rows:
         for k in ("_before", "_after", "_new", "_sha"):
             row.pop(k, None)
-    return {"rows": rows, "lanes": width}
+    return {"rows": rows, "lanes": lane_width(rows)}
+
+
+def lane_width(rows):
+    width = 1
+    for row in rows:
+        width = max([width, row["lane"] + 1] + [max(a, b) + 1 for a, b in row["segs"]])
+    return width
+
+
+def reach_chats(the_graph, keep):
+    """Cut the graph to `keep` rows, or further down to the latest commit of every open conversation in it.
+    `reach` is how many rows that latest commit needs; one row more is kept, so the pane sees there is more."""
+    rows = the_graph["rows"]
+    first = {}
+    for i, row in enumerate(rows):
+        for sid in row["chats"]:
+            first.setdefault(sid, i)
+    reach = max(first.values()) + 1 if first else 0
+    rows = rows[: max(keep, reach + 1)]
+    return {"rows": rows, "lanes": lane_width(rows), "reach": reach}
 
 
 # ---------------------------------------------------------------- snapshot
@@ -1627,8 +1646,10 @@ def snapshot(cwd, self_id, ff_ttl, ledger=None):
     new_ledger = update_ledger(root, base, ledger, active, now_iso)
     pubs = publications(root, base)
     # A publication made from outside the base still gets its line in the graph.
-    the_graph = graph(root, base, graph_refs + [p["sha"] for p in pubs if p["outside"]], labels)
+    the_graph = graph(root, base, graph_refs + [p["sha"] for p in pubs if p["outside"]], labels,
+                      max(GRAPH_COMMITS, GRAPH_REACH_CAP))
     mark_chats(root, the_graph["rows"], sessions, commits_by_session)
+    the_graph = reach_chats(the_graph, GRAPH_COMMITS)
     mark_publications(root, the_graph["rows"], pubs)
     for item in merged:
         item["publishedIn"] = [p["key"] for p in pubs if p["source"] != "version" and is_ancestor(root, item["name"], p["sha"])]

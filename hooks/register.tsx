@@ -1440,8 +1440,11 @@ export const register: Register = (on, options) => {
       )
     }
 
-    const rows = snap.graph.rows.slice(0, limit)
-    const hasMore = snap.graph.rows.length > limit
+    // At least down to the latest commit of every open chat.
+    const reach = Math.max(GRAPH_STEP, snap.graph.reach ?? 0)
+    const shown = Math.max(limit, reach)
+    const rows = snap.graph.rows.slice(0, shown)
+    const hasMore = snap.graph.rows.length > shown
     const chats = snap.chats ?? []
     const pubs = snap.publications ?? []
     const marks = { titles: titles.done, chats, pubs }
@@ -1507,19 +1510,19 @@ export const register: Register = (on, options) => {
       )
     }
     // Further down the graph: draws what is already read, and reads more from Git when that runs out.
-    const moreButton = (hasMore || limit > GRAPH_STEP) && (
+    const moreButton = (hasMore || limit > reach) && (
       <Box flexDirection="row" gap={1} alignItems="center">
         {hasMore && (
           <Button
             key="graph-more"
             label={s.graphMore(GRAPH_STEP)}
             onPress={async () => {
-              await update($, graphLimit, n => n + GRAPH_STEP)
-              if (snap.graph.rows.length <= limit + GRAPH_STEP) void refresh($)
+              await update($, graphLimit, () => shown + GRAPH_STEP)
+              if (snap.graph.rows.length <= shown + GRAPH_STEP) void refresh($)
             }}
           />
         )}
-        {limit > GRAPH_STEP && (
+        {limit > reach && (
           <Button key="graph-less" label={s.graphLess} onPress={() => update($, graphLimit, () => GRAPH_STEP)} />
         )}
         <Text dimColor>{s.graphShown(rows.length)}</Text>

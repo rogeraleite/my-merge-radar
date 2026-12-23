@@ -271,7 +271,8 @@ export type Snapshot = {
   base: { name: string; sha: string; when: string; upstream: string; sessions: Session[] }
   branches: Branch[]
   merged: Branch[]
-  graph: { rows: GraphRow[]; lanes: number }
+  // reach: how many rows the latest commit of every open chat needs (absent in older snapshots).
+  graph: { rows: GraphRow[]; lanes: number; reach?: number }
   chats: Chat[]
   publications?: Publication[]
   flutterflow: FlutterFlow | null
