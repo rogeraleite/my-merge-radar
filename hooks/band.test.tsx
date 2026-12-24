@@ -1,8 +1,10 @@
 import { expect, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 
 import { describe } from './activity'
 import { POOL, leadingEmoji, norm, resolve, stripEmoji } from './emoji'
-import { ago } from './band'
+import { ago, opening } from './band'
+import { colorOf } from './shared'
 
 // The band's own tests speak Portuguese; the English ones say so.
 const PT = { options: { language: 'pt' } }
@@ -65,8 +67,8 @@ test('a missão gravada pela ferramenta aparece na faixa, em todo surface', PT, 
     // Fechada: o título inteiro numa linha; na de baixo, os quadrados e o resumo cortado.
     expect((await ui.find({ type: 'Text', text: /^Resolver configuração/ }))?.props.wrap).toBe('truncate-end')
     expect(await ui.find({ type: 'Text', text: /agora:/ })).toBeFalsy()
-    // Sem o radar ter visto este chat, o contorno fica na cor neutra.
-    expect((await ui.find({ key: 'mission' }))?.props.borderColor).toBe('promptBorder')
+    // Sem o radar ter visto este chat, o contorno tem a cor fixa tirada do id da conversa.
+    expect((await ui.find({ key: 'mission' }))?.props.borderColor).toBe(colorOf('abc-123'))
     await ui.press({ key: 'expand' } as never)
     expect((await ui.findAll({ type: 'Text', text: /^Resolver configuração/ })).some(t => t.props.wrap === 'wrap')).toBe(true)
     expect((await ui.find({ type: 'Text', text: /agora:/ }))?.text).toContain('Tela do contador')
@@ -90,15 +92,111 @@ test('o contorno da faixa tem a cor deste chat no radar', PT, async ($, on) => {
   await ui.unmount()
 })
 
-test('sem missão, a faixa fica vazia', PT, async ($, on) => {
-  on('state.get', () => ({ value: { value: null, version: 0 } }) as never)
-  on('ui.render', ($, e) => {
-    const { Text } = $.ui.resolve(e)
-    return <Text>engine</Text>
+// Um disco de mentira com os chats abertos e o que cada um gravou, para os testes de reabrir.
+function disk(on: Parameters<TestBody>[1], files: Record<string, string>, session: { id: string }) {
+  on('env.get', () => ({ value: '/home/r' }) as never)
+  on('session.id', () => ({ value: session.id }) as never)
+  on('session.root', () => ({ value: '/repo' }) as never)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('classic.SessionStart', () => ({}) as never)
+  on('classic.UserPromptSubmit', () => ({}) as never)
+  on('clock.now', () => ({ value: 100 }) as never)
+  on('clock.every', () => ({ value: undefined }) as never)
+  on('tool.register', () => ({ value: { name: 'mission_update' } }) as never)
+  on('command.register', () => ({ value: undefined }) as never)
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '22\n', stderr: '' } }) as never)
+  on('fs.list', () => ({ value: [{ name: '22.json', kind: 'file' }] }) as never)
+  on('fs.read', (_$, e) => {
+    const path = (e as unknown as { path: string }).path
+    if (files[path] === undefined) throw new Error('ENOENT')
+    return { value: files[path] } as never
   })
-  const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
-  expect((await ui.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
+  on('fs.write', (_$, e) => {
+    const w = e as unknown as { path: string; text: string }
+    files[w.path] = w.text
+    return { value: undefined } as never
+  })
+}
+const CHAT = (sessionId: string, name: string) => JSON.stringify({ pid: 22, sessionId, name, cwd: '/x/meu-app', startedAt: 5 })
+const START = { cwd: '/', surface: 'vscode', isInteractive: true } as const
+
+test('sem missão, a faixa mostra emoji, título, cor e que ainda não há etapas', PT, async ($, on) => {
+  const files: Record<string, string> = { '/home/r/.claude/sessions/22.json': CHAT('abc-123', 'meu-app-a2') }
+  disk(on, files, { id: 'abc-123' })
+  await $.session.start(START)
+  const empty = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  expect((await empty.find({ type: 'Text', text: /Chat sem título/ }))?.text).toContain('Chat sem título')
+  await empty.unmount()
+
+  const sent = await $.classic.UserPromptSubmit({ prompt: 'Corrige o login do app' } as never)
+  const title = (sent as { sessionTitle?: string }).sessionTitle ?? ''
+  expect(title).toMatch(/^\S+ Corrige o login do app$/)
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect((await ui.find({ type: 'Text', text: /Corrige o login/ }))?.text).toBe(title)
+    expect((await ui.find({ key: 'mission' }))?.props.borderColor).toBe(colorOf('abc-123'))
+    expect(await ui.find({ type: 'Text', text: /nenhuma etapa registrada ainda/ })).toBeTruthy()
+    expect(await ui.find({ key: 'edit' })).toBeTruthy()
+    await ui.unmount()
+  }
+})
+
+test('ao reabrir o chat, a faixa volta com título, emoji e quadrados; /clear começa outra', PT, async ($, on) => {
+  const files: Record<string, string> = {
+    '/home/r/.claude/sessions/22.json': CHAT('abc-123', '🦊 Título meu'),
+    '/home/r/.claude/mission-band/emoji/abc-123.json': JSON.stringify({ sessionId: 'abc-123', emoji: '🦊', since: 7 }),
+    '/home/r/.claude/mission-band/titles/abc-123.json': JSON.stringify({ sessionId: 'abc-123', title: 'Título meu' }),
+    '/home/r/.claude/mission-band/sessions/abc-123.json': JSON.stringify({
+      ...MISSION, schema: 1, sessionId: 'abc-123', title: 'Título meu', suggested: 'Sugerido pelo Claude', ref: '—', source: '',
+      emblem: '🦊', updatedAt: new Date(50).toISOString(), staleTurns: 0,
+    }),
+  }
+  const session = { id: 'abc-123' }
+  disk(on, files, session)
+  await $.session.start(START)
+  let ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  expect((await ui.find({ type: 'Text', text: /Título meu/ }))?.text).toBe('🦊 Título meu')
+  expect((await ui.find({ type: 'Text', text: /1\/3/ }))?.text).toContain('1/3')
+  expect((await ui.find({ key: 'sqb-S2' }))?.props.label).toBe('S2 · em andamento')
   await ui.unmount()
+  // O emoji gravado não ganha data nova: quem chegou antes continua com ele.
+  expect(JSON.parse(files['/home/r/.claude/mission-band/emoji/abc-123.json'] ?? '{}').since).toBe(7)
+
+  // Sem título próprio, volta o sugerido, que também foi guardado.
+  await $.command.run({ command: 'titulo', args: '' } as never)
+  ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  expect(await ui.find({ type: 'Text', text: /Sugerido pelo Claude/ })).toBeTruthy()
+  await ui.unmount()
+  expect(JSON.parse(files['/home/r/.claude/mission-band/titles/abc-123.json'] ?? '{}').title).toBe('')
+
+  session.id = 'nova'
+  files['/home/r/.claude/sessions/22.json'] = CHAT('nova', 'meu-app-b3')
+  await $.classic.SessionStart({ source: 'clear' } as never)
+  ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  expect(await ui.find({ type: 'Text', text: /Sugerido pelo Claude/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /nenhuma etapa registrada ainda/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('no VS Code, a faixa resumida vai junto da pergunta do Claude', PT, async ($, on) => {
+  disk(on, {}, { id: 'abc-123' })
+  await $.session.start(START)
+  await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-radar__mission_update', ...MISSION } as never)
+  const ask = { plugin: 'my-radar', component: 'AskUserQuestion', requestId: 'q1', props: { tool: 'AskUserQuestion', questions: [] } } as const
+  const ui = await $.ui.mount({ ...ask, surface: 'vscode' } as never)
+  expect(await ui.find({ type: 'Text', text: /V6-006 Cascata/ })).toBeTruthy()
+  expect((await ui.find({ type: 'Text', text: /1\/3/ }))?.text).toContain('■ ◧ □')
+  await ui.unmount()
+  // Onde a faixa não some, a pergunta fica como é.
+  const term = await $.ui.mount({ ...ask, surface: 'terminal' } as never)
+  expect(await term.find({ type: 'Text', text: /V6-006/ })).toBeFalsy()
+  await term.unmount()
+})
+
+test('o começo do pedido vira título sem cortar palavra', () => {
+  expect(opening('  Corrige\n o login ')).toBe('Corrige o login')
+  expect(opening('<ide_opened_file>x</ide_opened_file> Edite o mod para que a faixa fique sempre visível na tela do chat')).toMatch(/^Edite o mod .*…$/)
+  expect(opening('a'.repeat(80)).length).toBe(61)
 })
 
 test('clicar num quadrado mostra a story que ele representa', PT, async ($, on) => {

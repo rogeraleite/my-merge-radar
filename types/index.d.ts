@@ -329,6 +329,9 @@ declare module 'claude-code' {
       ident: Ident | null
       expanded: boolean
       inspected: string | null
+      // The conversation the band's values above belong to, and its name while it has no mission.
+      owner: string | null
+      chatName: string
     }
   }
 }

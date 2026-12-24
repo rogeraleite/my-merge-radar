@@ -4,8 +4,8 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { BandMission as Mission, Ident, Lang, Story, StoryStatus } from '../types'
 
 import { type Activity, describe, writeActivity } from './activity'
-import { claimOf, openChats, resolve, stripEmoji } from './emoji'
-import { CHAT_COLORS, optionLang } from './shared'
+import { claimOf, openChats, resolve, savedClaim, stripEmoji } from './emoji'
+import { CHAT_COLORS, colorOf, optionLang } from './shared'
 
 const TOOL = 'mission_update'
 const mission = atom({ plugin: 'my-radar', key: 'mission' } as const, null, { shape: 'mission-3' })
@@ -23,6 +23,9 @@ const ident = atom({ plugin: 'my-radar', key: 'ident' } as const, null as Ident 
 const expanded = atom({ plugin: 'my-radar', key: 'expanded' } as const, false)
 // A story cujo quadrado foi clicado, para mostrar o que ele representa.
 const inspected = atom({ plugin: 'my-radar', key: 'inspected' } as const, null as string | null)
+// De qual conversa são os valores acima, e o nome dela enquanto não há missão.
+const owner = atom({ plugin: 'my-radar', key: 'owner' } as const, null as string | null)
+const chatName = atom({ plugin: 'my-radar', key: 'chatName' } as const, '')
 // O idioma que o session.start do register.tsx resolveu (mesma chave).
 const langAtom = atom({ plugin: 'my-radar', key: 'lang' } as const, 'en' as Lang)
 // O retrato do radar (register.tsx grava); a faixa só lê a cor deste chat nele.
@@ -106,6 +109,8 @@ export const BAND = {
     expand: 'open the band',
     collapseShort: 'collapse',
     details: 'details',
+    untitled: 'Untitled chat',
+    noSteps: 'no steps recorded yet',
     blockedNow: 'blocked: ',
     doingNow: 'now: ',
     reading: 'reading your request',
@@ -173,6 +178,8 @@ export const BAND = {
     expand: 'abrir a faixa',
     collapseShort: 'recolher',
     details: 'detalhes',
+    untitled: 'Chat sem título',
+    noSteps: 'nenhuma etapa registrada ainda',
     blockedNow: 'travado: ',
     doingNow: 'agora: ',
     reading: 'lendo o seu pedido',
@@ -268,6 +275,8 @@ export async function publish($: EngineInterface): Promise<void> {
     sessionId,
     cwd: await $.session.root(),
     title: shownTitle(m, await read($, userTitle)),
+    // O sugerido pelo Claude, para a faixa voltar inteira quando o chat é reaberto.
+    suggested: m.title ?? '',
     feature: m.feature,
     ref: m.ref,
     source: m.source,
@@ -279,6 +288,65 @@ export async function publish($: EngineInterface): Promise<void> {
     staleTurns: await read($, staleTurns),
   }
   await $.fs.write(`${home}/.claude/mission-band/sessions/${sessionId}.json`, JSON.stringify(card, null, 2))
+}
+
+// O título do usuário em disco, à parte do cartão: vale também para um chat sem missão.
+const titleFile = (home: string, sessionId: string) => `${home}/.claude/mission-band/titles/${sessionId}.json`
+
+async function readJson($: EngineInterface, path: string): Promise<Record<string, unknown> | null> {
+  try {
+    const data = JSON.parse(await $.fs.read(path)) as unknown
+    return typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+// O estado do plugin vive no processo: ao reabrir um chat (ou trocar de conversa com /resume, /clear)
+// ele não é o desta conversa. Aqui a faixa volta como estava, do que o próprio chat gravou em disco.
+export async function adopt($: EngineInterface, sessionId: string): Promise<void> {
+  const before = await read($, owner)
+  if (before === sessionId) return
+  await update($, owner, () => sessionId)
+  // O plugin foi atualizado com o chat aberto: o que está no estado já é desta conversa.
+  if (before === null && ((await read($, mission)) !== null || (await read($, userTitle)) !== null)) return
+
+  const home = await $.env.get('HOME')
+  const card = home ? await readJson($, `${home}/.claude/mission-band/sessions/${sessionId}.json`) : null
+  const titled = home ? await readJson($, titleFile(home, sessionId)) : null
+  const parsed = card === null ? '' : parse({ ...card, title: card.suggested ?? card.title }, Date.parse(String(card.updatedAt)) || 0, BAND.en)
+  await update($, mission, () => (typeof parsed === 'string' ? null : parsed))
+  await update($, staleTurns, () => (typeof card?.staleTurns === 'number' ? card.staleTurns : 0))
+  await update($, userTitle, () => text(titled?.title, 80) || null)
+  await update($, ident, () => null)
+  await update($, chatName, () => '')
+  await update($, inspected, () => null)
+  await update($, expanded, () => false)
+  await update($, editing, () => false)
+}
+
+// Dá ao chat o emoji e o nome que a faixa mostra. Sem nome próprio, vale o começo do primeiro pedido.
+async function introduce($: EngineInterface, prompt = ''): Promise<string> {
+  const m = await read($, mission)
+  const settled = await settleEmoji($, m?.emblem ?? '').catch(() => null)
+  if (m !== null && settled !== null && settled.emoji !== m.emblem) {
+    await update($, mission, x => (x === null ? x : { ...x, emblem: settled.emoji }))
+    await publish($).catch(() => undefined)
+  }
+  const kept = await read($, chatName)
+  // O nome que veio do título do usuário não conta: apagado o título, vale o que o chat tinha.
+  const own = settled !== null && settled.ownName !== (await read($, userTitle)) ? settled.ownName : ''
+  const name = own || kept || opening(prompt)
+  if (name !== kept) await update($, chatName, () => name)
+  return settled?.emoji ?? m?.emblem ?? ''
+}
+
+// O começo de um pedido, sem os blocos que o editor junta a ele, em uma linha e sem cortar palavra.
+export function opening(prompt: string, max = 60): string {
+  const one = prompt.replace(/<([\w-]+)[^>]*>[\s\S]*?<\/\1>/g, ' ').replace(/\s+/g, ' ').trim()
+  if (one.length <= max) return one
+  const cut = one.slice(0, max)
+  return `${cut.slice(0, cut.lastIndexOf(' ') > 20 ? cut.lastIndexOf(' ') : max)}…`
 }
 
 // Escolhe o emoji deste chat sem repetir o de outro chat aberto. O que já tem fica com ele; o
@@ -294,16 +362,18 @@ export async function settleEmoji(
   const now = await $.clock.now()
   const chats = await openChats($, home)
   const own = chats.find(c => c.sessionId === self)
-  const mine = await read($, ident)
+  // Reaberto, o chat ainda não tem o emoji no estado: vale o que ele gravou da outra vez.
+  const held = await read($, ident)
+  const mine = held ?? (await savedClaim($, home, self))
   const claims = chats.filter(c => c.sessionId !== self).map(claimOf)
   claims.push(mine ? { id: self, emoji: mine.emoji, since: mine.since } : { id: self, emoji: wanted, since: now })
   const emoji = resolve(claims).get(self) ?? wanted
-  if (mine === null || mine.emoji !== emoji) {
-    const next: Ident = { emoji, since: now }
-    await update($, ident, () => next)
+  const next: Ident = mine !== null && mine.emoji === emoji ? { emoji, since: mine.since } : { emoji, since: now }
+  if (held?.emoji !== emoji) await update($, ident, () => next)
+  if (mine?.emoji !== emoji) {
     await $.fs.write(`${home}/.claude/mission-band/emoji/${self}.json`, JSON.stringify({ sessionId: self, ...next }))
   }
-  return { emoji, ownName: own?.name ?? '' }
+  return { emoji, ownName: own?.isNamed ? stripEmoji(own.name) : '' }
 }
 
 // Abre o painel do my-radar, quando instalado.
@@ -330,6 +400,10 @@ async function setUserTitle($: EngineInterface, value: string): Promise<void> {
   await update($, userTitle, () => (clean === '' ? null : clean))
   await update($, editing, () => false)
   await publish($).catch(() => undefined)
+  const home = await $.env.get('HOME').catch(() => undefined)
+  if (!home) return
+  const sessionId = await $.session.id()
+  await $.fs.write(titleFile(home, sessionId), JSON.stringify({ sessionId, title: clean })).catch(() => undefined)
 }
 
 async function titleCommand($: EngineInterface, args: string): Promise<string> {
@@ -347,6 +421,19 @@ export function ago(ms: number, lang: Lang = 'en'): string {
   const h = Math.floor(min / 60)
   if (h < 24) return w.ago(h, 'h')
   return w.ago(Math.floor(h / 24), 'd')
+}
+
+// O contorno na cor do chat no radar, para achar o chat de relance; fora dele, uma cor fixa do chat.
+async function strokeOf($: EngineInterface): Promise<string> {
+  const me = (await read($, snapshot))?.chats.find(c => c.isSelf)
+  return me ? CHAT_COLORS[me.color % CHAT_COLORS.length]! : colorOf((await read($, owner)) ?? '')
+}
+
+// O emoji e o título que a faixa mostra: os da missão ou, sem ela, os do próprio chat.
+async function heading($: EngineInterface, m: Mission | null, w: BandStrings): Promise<{ emoji: string; title: string }> {
+  const mine = await read($, userTitle)
+  const emoji = m?.emblem ?? (await read($, ident))?.emoji ?? '🧭'
+  return { emoji, title: m !== null ? shownTitle(m, mine) : (mine ?? ((await read($, chatName)) || w.untitled)) }
 }
 
 const STATUSES: readonly StoryStatus[] = ['todo', 'doing', 'done', 'blocked']
@@ -432,6 +519,9 @@ export async function bandStart($: EngineInterface, lang?: Lang): Promise<void> 
       isDeferred: false,
       isConcurrencySafe: true,
     })
+    // Antes do primeiro desenho, a faixa volta ao que era; o emoji e o nome chegam logo depois.
+    await $.session.id().then(id => adopt($, id)).catch(() => undefined)
+    void introduce($).catch(() => undefined)
     // The command's name spelled where it is registered: /title in English, /titulo in Portuguese.
     if (w === BAND.pt) await $.command.register({ name: 'titulo', description: w.commandDescription, argumentHint: w.commandHint })
     else await $.command.register({ name: 'title', description: w.commandDescription, argumentHint: w.commandHint })
@@ -550,17 +640,23 @@ export const registerBand: Register = (on, options) => {
     const answered = await next(e)
     turnStart = await $.clock.now()
     await setAct($, { state: 'working', since: turnStart, doing: (await words($)).reading })
+    const emoji = await introduce($, e.prompt).catch(() => '')
     const m = await read($, mission)
-    const settled = await settleEmoji($, m?.emblem ?? '').catch(() => null)
-    if (m !== null && settled !== null && settled.emoji !== m.emblem) {
-      await update($, mission, x => (x === null ? x : { ...x, emblem: settled.emoji }))
-      await publish($).catch(() => undefined)
-    }
-    const emoji = settled?.emoji ?? m?.emblem ?? ''
-    if (m !== null) return { ...answered, sessionTitle: `${emoji} ${shownTitle(m, await read($, userTitle))}` }
-    const name = stripEmoji(settled?.ownName ?? '')
+    const mine = await read($, userTitle)
+    if (m !== null) return { ...answered, sessionTitle: `${emoji || m.emblem} ${shownTitle(m, mine)}` }
+    const name = mine ?? (await read($, chatName))
 
     return name === '' || emoji === '' ? answered : { ...answered, sessionTitle: `${emoji} ${name}` }
+  })
+
+  // /resume, /clear e afins trocam a conversa dentro do mesmo processo, sem outro session.start.
+  on('classic.SessionStart', async ($, e, next) => {
+    const answered = await next(e)
+    if (e.source !== 'compact') {
+      await $.session.id().then(id => adopt($, id)).catch(() => undefined)
+      void introduce($).catch(() => undefined)
+    }
+    return answered
   })
 
   // Lembrete ao modelo, invisível para o usuário: a cada 3 turnos de trabalho sem atualizar a faixa.
@@ -575,35 +671,66 @@ export const registerBand: Register = (on, options) => {
     return next({ ...e, context: [...(e.context ?? []), nudge] })
   })
 
-  // Linha 1: o título inteiro, ✏️ e Radar. Linha 2: progresso, quadradinhos e o resumo cortado, que abre
-  // o resto (título técnico, sprint, idade, resumo inteiro, agora). Contorno na cor do chat no radar.
+  // No VS Code a extensão esconde tudo o que fica acima do prompt enquanto uma pergunta do Claude está
+  // aberta: a faixa, resumida e sem botões, vai junto da pergunta.
+  on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => {
+    const dialog = await next(e)
+    if (e.surface !== 'vscode') return dialog
+    const { Box, Text } = $.ui.resolve(e)
+    const m = await read($, mission)
+    const w = await words($)
+    const { emoji, title } = await heading($, m, w)
+    const stories = m?.stories ?? []
+    return (
+      <Box flexDirection="column">
+        <Box flexDirection="column" borderStyle="round" borderColor={await strokeOf($)} paddingX={1}>
+          <Text wrap="wrap">
+            {emoji} <Text bold>{title}</Text>
+          </Text>
+          {stories.length === 0 ? (
+            <Text dimColor>{w.noSteps}</Text>
+          ) : (
+            <Text>
+              <Text dimColor>
+                {stories.filter(s => s.status === 'done').length}/{stories.length}{' '}
+              </Text>
+              {stories.map(s => (
+                <Text color={COLOR[s.status]}>{GLYPH[s.status]} </Text>
+              ))}
+            </Text>
+          )}
+        </Box>
+        {dialog}
+      </Box>
+    )
+  })
+
+  // Sempre na tela, com ou sem missão. Linha 1: o título inteiro, ✏️ e Radar. Linha 2: progresso,
+  // quadradinhos e o resumo cortado, que abre o resto (título técnico, sprint, idade, resumo inteiro, agora).
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const m = await read($, mission)
-    if (m === null || e.props.hasSurvey) return next(e)
+    if (e.props.hasSurvey) return next(e)
 
     const { Box, Text, Button, Input } = $.ui.resolve(e)
     await read($, tick)
     const lang = await bandLang($)
     const w = BAND[lang]
     const LABEL = w.status
-    const mine = await read($, userTitle)
-    const title = shownTitle(m, mine)
+    const stories = m?.stories ?? []
+    const { emoji, title } = await heading($, m, w)
     const isEditing = await read($, editing)
     // O nome técnico (ID + feature) fica ao lado, apagado, quando o título não o repete.
-    const technical = label(m) !== title ? label(m) : ''
-    const age = ago((await $.clock.now()) - m.updatedAt, lang)
-    const isStale = (await read($, staleTurns)) >= STALE_AFTER
-    const done = m.stories.filter(s => s.status === 'done').length
-    const now = m.stories.find(s => s.status === 'blocked') ?? m.stories.find(s => s.status === 'doing')
+    const technical = m !== null && label(m) !== title ? label(m) : ''
+    const age = m === null ? '' : ago((await $.clock.now()) - m.updatedAt, lang)
+    const isStale = m !== null && (await read($, staleTurns)) >= STALE_AFTER
+    const done = stories.filter(s => s.status === 'done').length
+    const now = stories.find(s => s.status === 'blocked') ?? stories.find(s => s.status === 'doing')
 
     const isOpen = await read($, expanded)
     const picked = await read($, inspected)
-    const shownStory = m.stories.find(s => s.id === picked)
+    const shownStory = stories.find(s => s.id === picked)
     const staleTag = isStale ? `${w.stale(age)} · ` : ''
-    // O contorno da faixa na cor do chat no radar, para achar o chat de relance.
-    const snap = await read($, snapshot)
-    const me = snap?.chats.find(c => c.isSelf)
-    const stroke = me ? CHAT_COLORS[me.color % CHAT_COLORS.length]! : 'promptBorder'
+    const stroke = await strokeOf($)
 
     const storyLine = (s: Story) => (
       <Text wrap="wrap" maxLines={3}>
@@ -625,9 +752,9 @@ export const registerBand: Register = (on, options) => {
             <Box flexGrow={1} flexShrink={1}>
               <Input
                 key="title"
-                label={`${m.emblem} ${w.titleLabel}`}
+                label={`${emoji} ${w.titleLabel}`}
                 value={title}
-                placeholder={m.title ?? label(m)}
+                placeholder={m === null ? title : m.title ?? label(m)}
                 submitLabel={w.save}
                 autoFocus
                 onSubmit={value => void setUserTitle($, value)}
@@ -641,17 +768,20 @@ export const registerBand: Register = (on, options) => {
             <Box flexGrow={1} flexShrink={1}>
               <Text wrap="wrap">
                 {isStale && <Text color="warning">{staleTag}</Text>}
-                {m.emblem} <Text bold>{title}</Text>
+                {emoji} <Text bold>{title}</Text>
               </Text>
             </Box>
             <Button key="edit" label="✏️" onPress={() => void update($, editing, () => true)} />
             <Button key="radar" label="📡 Radar" onPress={() => openRadar($)} />
           </Box>
+          {m === null ? (
+            <Text dimColor>{w.noSteps}</Text>
+          ) : (
           <Box flexDirection="row" alignItems="center">
             <Text dimColor>
-              {done}/{m.stories.length}{' '}
+              {done}/{stories.length}{' '}
             </Text>
-            {m.stories.map(s => (
+            {stories.map(s => (
               <Box key={`sq-${s.id}`} hover={{ scope: `mb-${s.id}` }}>
                 <Button
                   key={`sqb-${s.id}`}
@@ -671,10 +801,11 @@ export const registerBand: Register = (on, options) => {
               </Button>
             </Box>
           </Box>
+          )}
           </Box>
         )}
         {shownStory && storyLine(shownStory)}
-        {isOpen && (
+        {m !== null && isOpen && (
           <Box flexDirection="column">
             <Text wrap="wrap">
               {technical !== '' && <Text dimColor>{technical} · </Text>}
@@ -691,7 +822,7 @@ export const registerBand: Register = (on, options) => {
             )}
           </Box>
         )}
-        {m.stories
+        {stories
           .filter(s => s.id !== picked)
           .map(s => (
             <Box key={`hv-${s.id}`} display="none" hover={{ scope: `mb-${s.id}`, display: 'flex' }}>

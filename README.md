@@ -248,12 +248,18 @@ Painel ao lado do chat do Claude Code que mostra as branches de um repositório 
 
 ## Mission band
 
-A band above the prompt of every chat with the chat's mission, outlined in the chat's color in the radar (the color of its ◀ tag and rings), so you find the chat at a glance; neutral until the radar has seen the chat.
+A band above the prompt of every chat with the chat's mission, outlined in the chat's color in the radar (the color of its ◀ tag and rings), so you find the chat at a glance; until the radar has seen the chat (or outside a Git repository), a fixed color taken from the conversation's id.
+
+The band is always on screen, with or without a mission:
+
+- A chat with no mission shows its emoji, its name (without one, the start of your first request), its color and "no steps recorded yet" where the squares go.
+- A chat you reopen gets its band back as it was: title, emoji, squares and summary, read from the files below. `/clear` starts a new one.
+- In VS Code the extension hides everything above the prompt while a question from Claude is open, so a short band (emoji, title, color, squares) is drawn with the question. While a **permission** request is open, the extension hides the band and gives mods no place to draw: it comes back once you answer.
 
 - First line: the emoji and the chat's title in plain language, whole, then ✏️ and 📡 Radar.
 - Second line: done/total, one square per story (□ to do, ◧ in progress, ■ done, ▨ blocked), then the summary cut with …. Pressing (or hovering) a square shows the story it stands for; pressing the summary opens the rest: the technical name, the sprint, how long ago it was updated, the source file, the whole summary and what is being done now.
 - Claude fills it with the tool `mission_update` (`mcp__my-radar__mission_update`) when a piece of work has several steps, and updates it whenever a story changes.
 - The title: Claude suggests one; press ✏️ or type `/title <your title>` (`/titulo` in Portuguese) to set yours, which always wins. Empty, it goes back to the suggested one. The title also becomes the chat's name, led by its emoji, which no other open chat has.
-- Every prompt, tool, permission request, question and stop, the chat records what it is doing and since when in `~/.claude/mission-band/activity/<session id>.json`, which the agents strip at the top of the pane shows for every open chat. The mission card goes to `~/.claude/mission-band/sessions/`, the emoji to `~/.claude/mission-band/emoji/` (the folder keeps its old name, so the chats still running mission-band and this mod read each other).
+- Every prompt, tool, permission request, question and stop, the chat records what it is doing and since when in `~/.claude/mission-band/activity/<session id>.json`, which the agents strip at the top of the pane shows for every open chat. The mission card goes to `~/.claude/mission-band/sessions/`, the emoji to `~/.claude/mission-band/emoji/`, the title you wrote to `~/.claude/mission-band/titles/` (the folder keeps its old name, so the chats still running mission-band and this mod read each other).
 
 To tie the band to the project's plan, create `.claude/mission-band.json` at the repository root: `{ "sources": ["docs/plan.md", "docs/plans/"] }` (an item ending in `/` stands for the `.md` files in that folder). With sources declared, a mission needs a `ref` (an ID found in a source, or `—`) and may cite `source` (a file among them, with an anchor); the band refuses an ID or a file outside them.

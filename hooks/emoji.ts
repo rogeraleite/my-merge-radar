@@ -69,7 +69,24 @@ export function resolve(claims: Claim[]): Map<string, string> {
   return out
 }
 
-export type OpenChat = { sessionId: string; name: string; claim: { emoji: string; since: number } | null; fallbackSince: number }
+// O emoji que o chat gravou para si, se gravou.
+export async function savedClaim($: EngineInterface, home: string, sessionId: string): Promise<{ emoji: string; since: number } | null> {
+  try {
+    const c = JSON.parse(await $.fs.read(`${home}/.claude/mission-band/emoji/${sessionId}.json`)) as Record<string, unknown>
+    return typeof c.emoji === 'string' && c.emoji !== '' && typeof c.since === 'number' ? { emoji: c.emoji, since: c.since } : null
+  } catch {
+    return null
+  }
+}
+
+// O nome que o Claude Code inventa para um chat sem título: a pasta do projeto e um sufixo ("meu-app-a2").
+const isMadeUp = (d: Record<string, unknown>): boolean => {
+  const folder = typeof d.cwd === 'string' ? (d.cwd.split('/').filter(Boolean).pop() ?? '') : ''
+  const name = typeof d.name === 'string' ? stripEmoji(d.name) : ''
+  return folder !== '' && name.startsWith(`${folder}-`) && /^[0-9a-z]{1,4}$/.test(name.slice(folder.length + 1))
+}
+
+export type OpenChat = { sessionId: string; name: string; isNamed: boolean; claim: { emoji: string; since: number } | null; fallbackSince: number }
 
 // Os chats abertos agora, cada um com a reivindicação que gravou (se gravou).
 export async function openChats($: EngineInterface, home: string): Promise<OpenChat[]> {
@@ -77,13 +94,13 @@ export async function openChats($: EngineInterface, home: string): Promise<OpenC
   const entries = (await $.fs.list(dir)).filter(
     x => x.kind === 'file' && /^\d+\.json$/.test(x.name),
   )
-  const rows: { pid: number; sessionId: string; name: string; since: number }[] = []
+  const rows: { pid: number; sessionId: string; name: string; isNamed: boolean; since: number }[] = []
   for (const x of entries) {
     try {
       const d = JSON.parse(await $.fs.read(`${dir}/${x.name}`)) as Record<string, unknown>
       if (typeof d.sessionId !== 'string' || typeof d.pid !== 'number') continue
       const since = typeof d.nameSince === 'number' ? d.nameSince : typeof d.startedAt === 'number' ? d.startedAt : Infinity
-      rows.push({ pid: d.pid, sessionId: d.sessionId, name: typeof d.name === 'string' ? d.name : '', since })
+      rows.push({ pid: d.pid, sessionId: d.sessionId, name: typeof d.name === 'string' ? d.name : '', isNamed: !isMadeUp(d), since })
     } catch {
       // arquivo de outro chat sendo reescrito: fica de fora desta vez
     }
@@ -94,14 +111,13 @@ export async function openChats($: EngineInterface, home: string): Promise<OpenC
   const out: OpenChat[] = []
   for (const r of rows) {
     if (!alive.has(r.pid)) continue
-    let claim: OpenChat['claim'] = null
-    try {
-      const c = JSON.parse(await $.fs.read(`${home}/.claude/mission-band/emoji/${r.sessionId}.json`)) as Record<string, unknown>
-      if (typeof c.emoji === 'string' && c.emoji !== '' && typeof c.since === 'number') claim = { emoji: c.emoji, since: c.since }
-    } catch {
-      // sem reivindicação gravada
-    }
-    out.push({ sessionId: r.sessionId, name: r.name, claim, fallbackSince: r.since })
+    out.push({
+      sessionId: r.sessionId,
+      name: r.name,
+      isNamed: r.isNamed,
+      claim: await savedClaim($, home, r.sessionId),
+      fallbackSince: r.since,
+    })
   }
   return out
 }
