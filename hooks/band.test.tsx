@@ -8,7 +8,7 @@ import { ago } from './band'
 const PT = { options: { language: 'pt' } }
 
 const BAND = {
-  plugin: 'my-merge-radar',
+  plugin: 'my-radar',
   component: 'AbovePrompt',
   requestId: 'band',
   props: {
@@ -49,7 +49,7 @@ test('a missão gravada pela ferramenta aparece na faixa, em todo surface', PT, 
   on('clock.now', () => ({ value: 1 }) as never)
 
   await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
-  const ran = await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-merge-radar__mission_update', ...MISSION } as never)
+  const ran = await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-radar__mission_update', ...MISSION } as never)
   expect(JSON.stringify(ran)).toContain('1/3')
   expect(written[0]?.path).toBe('/home/r/.claude/mission-band/sessions/abc-123.json')
   const card = JSON.parse(written[0]?.text ?? '{}')
@@ -107,7 +107,7 @@ test('clicar num quadrado mostra a story que ele representa', PT, async ($, on) 
   on('clock.every', () => ({ value: undefined }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
-  await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-merge-radar__mission_update', ...MISSION } as never)
+  await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-radar__mission_update', ...MISSION } as never)
   const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
   expect((await ui.find({ key: 'sqb-S3' }))?.props.label).toBe('S3 · a fazer')
   await ui.press({ key: 'sqb-S3' } as never)
@@ -175,7 +175,7 @@ test('3 turnos de trabalho sem atualizar: lembrete ao modelo e aviso na faixa', 
   })
 
   await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
-  await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-merge-radar__mission_update', ...MISSION } as never)
+  await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-radar__mission_update', ...MISSION } as never)
 
   for (let i = 0; i < 3; i++) {
     await $.prompt.submit({ text: 'segue' } as never)
@@ -204,7 +204,7 @@ test('o título do chat vira emoji + feature depois que a missão abre', PT, asy
   const before = await $.classic.UserPromptSubmit({ prompt: 'oi' } as never)
   expect((before as { sessionTitle?: string }).sessionTitle).toBeUndefined()
 
-  await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-merge-radar__mission_update', ...MISSION } as never)
+  await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-radar__mission_update', ...MISSION } as never)
   const after = await $.classic.UserPromptSubmit({ prompt: 'segue' } as never)
   expect((after as { sessionTitle?: string }).sessionTitle).toBe('🧾 V6-006 Cascata de configuração')
 })
@@ -218,7 +218,7 @@ test('o título sugerido aparece na faixa; o do usuário vence, pelo ✏️ ou p
   on('classic.UserPromptSubmit', () => ({}) as never)
   await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
   await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({
-    tool: 'mcp__my-merge-radar__mission_update',
+    tool: 'mcp__my-radar__mission_update',
     ...MISSION,
     title: 'Configurando a nota por cidade',
   } as never)
@@ -262,7 +262,7 @@ test('com fontes declaradas no projeto, ref e source são conferidos', PT, async
   })
   on('fs.list', () => ({ value: [{ name: 'a.md', kind: 'file', size: 1, mtimeMs: 0, isLink: false }] }) as never)
   const run = (input: object) =>
-    ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-merge-radar__mission_update', ...MISSION, ...input } as never)
+    ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-radar__mission_update', ...MISSION, ...input } as never)
 
   expect(JSON.stringify(await run({}))).toContain('informe ref')
   expect(JSON.stringify(await run({ ref: 'V6-999' }))).toContain('não aparece')
@@ -278,14 +278,14 @@ test('com fontes declaradas no projeto, ref e source são conferidos', PT, async
   await ui.unmount()
 })
 
-test('o botão Radar abre o painel do my-merge-radar', PT, async ($, on) => {
+test('o botão Radar abre o painel do my-radar', PT, async ($, on) => {
   const ran: string[] = []
   on('clock.now', () => ({ value: 1 }) as never)
   on('command.run', (_$, e) => {
     ran.push((e as unknown as { command: string }).command)
     return { text: 'ok' } as never
   })
-  await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-merge-radar__mission_update', ...MISSION } as never)
+  await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-radar__mission_update', ...MISSION } as never)
   for (const surface of ['terminal', 'vscode'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
     await ui.press({ key: 'radar' } as never)
@@ -309,7 +309,7 @@ test('emoji de identificação: quem chegou antes fica, o outro ganha um livre',
   expect(POOL).toContain(got.get('b'))
   expect(POOL).toContain(got.get('c'))
   expect(POOL).toContain(got.get('e'))
-  // A mesma resposta que o collect.py do my-merge-radar dá (chat_emojis): as duas regras andam juntas.
+  // A mesma resposta que o collect.py do my-radar dá (chat_emojis): as duas regras andam juntas.
   expect([got.get('b'), got.get('c'), got.get('e')].join(' ')).toBe('📦 🧲 🧪')
 })
 
@@ -349,7 +349,7 @@ test('mission_update não repete o emoji de outro chat aberto', PT, async ($, on
   on('clock.now', () => ({ value: 100 }) as never)
 
   await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
-  const ran = await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-merge-radar__mission_update', ...MISSION } as never)
+  const ran = await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-radar__mission_update', ...MISSION } as never)
   const ident = written.find(w => w.path === '/home/r/.claude/mission-band/emoji/abc-123.json')
   const chosen = JSON.parse(ident?.text ?? '{}').emoji
   expect(chosen).not.toBe('🧾')
@@ -366,7 +366,7 @@ test('in English by default: the band, the tool reply and the /title command', a
   on('clock.every', () => ({ value: undefined }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
-  const ran = await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-merge-radar__mission_update', ...MISSION } as never)
+  const ran = await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-radar__mission_update', ...MISSION } as never)
   expect(JSON.stringify(ran)).toContain('Band updated: 1/3 done.')
   const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
   expect((await ui.find({ key: 'sqb-S3' }))?.props.label).toBe('S3 · to do')

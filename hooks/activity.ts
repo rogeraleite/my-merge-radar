@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Lang } from '../types'
 
-// O que este chat está fazendo agora, para o my-merge-radar mostrar todos os chats juntos:
+// O que este chat está fazendo agora, para o my-radar mostrar todos os chats juntos:
 // ~/.claude/mission-band/activity/<sessionId>.json. "working" desde o começo do turno; "permission"
 // e "question" desde o momento em que passou a esperar o usuário; "idle" desde que parou.
 export type ActivityState = 'working' | 'permission' | 'question' | 'idle'

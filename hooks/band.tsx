@@ -8,25 +8,25 @@ import { claimOf, openChats, resolve, stripEmoji } from './emoji'
 import { CHAT_COLORS, optionLang } from './shared'
 
 const TOOL = 'mission_update'
-const mission = atom({ plugin: 'my-merge-radar', key: 'mission' } as const, null, { shape: 'mission-3' })
+const mission = atom({ plugin: 'my-radar', key: 'mission' } as const, null, { shape: 'mission-3' })
 // Turnos de trabalho (com ferramentas) desde a última atualização da faixa.
-const staleTurns = atom({ plugin: 'my-merge-radar', key: 'staleTurns' } as const, 0)
+const staleTurns = atom({ plugin: 'my-radar', key: 'staleTurns' } as const, 0)
 // Só serve para redesenhar a faixa e manter o "há X min" em dia.
-const tick = atom({ plugin: 'my-merge-radar', key: 'tick' } as const, 0)
+const tick = atom({ plugin: 'my-radar', key: 'tick' } as const, 0)
 // Título escrito pelo usuário (✏️ na faixa ou /titulo); vence o sugerido pelo Claude.
-const userTitle = atom({ plugin: 'my-merge-radar', key: 'userTitle' } as const, null as string | null)
+const userTitle = atom({ plugin: 'my-radar', key: 'userTitle' } as const, null as string | null)
 // A faixa está com o campo de título aberto.
-const editing = atom({ plugin: 'my-merge-radar', key: 'editing' } as const, false)
+const editing = atom({ plugin: 'my-radar', key: 'editing' } as const, false)
 // O emoji que identifica este chat entre os abertos, e desde quando (ver emoji.ts).
-const ident = atom({ plugin: 'my-merge-radar', key: 'ident' } as const, null as Ident | null)
+const ident = atom({ plugin: 'my-radar', key: 'ident' } as const, null as Ident | null)
 // A faixa aberta: a linha única se desdobra em título técnico, resumo inteiro e "agora:".
-const expanded = atom({ plugin: 'my-merge-radar', key: 'expanded' } as const, false)
+const expanded = atom({ plugin: 'my-radar', key: 'expanded' } as const, false)
 // A story cujo quadrado foi clicado, para mostrar o que ele representa.
-const inspected = atom({ plugin: 'my-merge-radar', key: 'inspected' } as const, null as string | null)
+const inspected = atom({ plugin: 'my-radar', key: 'inspected' } as const, null as string | null)
 // O idioma que o session.start do register.tsx resolveu (mesma chave).
-const langAtom = atom({ plugin: 'my-merge-radar', key: 'lang' } as const, 'en' as Lang)
+const langAtom = atom({ plugin: 'my-radar', key: 'lang' } as const, 'en' as Lang)
 // O retrato do radar (register.tsx grava); a faixa só lê a cor deste chat nele.
-const snapshot = atom({ plugin: 'my-merge-radar', key: 'snapshot' } as const, null, { shape: 'snap-4' })
+const snapshot = atom({ plugin: 'my-radar', key: 'snapshot' } as const, null, { shape: 'snap-4' })
 
 // O que o chat faz agora (ver activity.ts); some num reload, e o próximo evento grava de novo.
 let act: Activity = { state: 'idle', since: 0, doing: '', subagents: 0 }
@@ -49,8 +49,8 @@ const MINUTE = 60_000
 export const BAND = {
   en: {
     policy: [
-      'Mission band (my-merge-radar): this chat has a band above the prompt that sums up its mission for the user, who keeps many chats open.',
-      'When starting work with several steps, call mcp__my-merge-radar__mission_update with a title, feature, sprint, short summary and the stories.',
+      'Mission band (my-radar): this chat has a band above the prompt that sums up its mission for the user, who keeps many chats open.',
+      'When starting work with several steps, call mcp__my-radar__mission_update with a title, feature, sprint, short summary and the stories.',
       'The title and the summary are for a layperson: say what is being done in plain English, with no commit hash, branch name or unexplained acronym.',
       'Update it whenever a story is added, removed, started, finished or blocked, and at the end of each delivery. Do not call it in conversations without multi-step work.',
     ].join(' '),
@@ -116,8 +116,8 @@ export const BAND = {
   },
   pt: {
     policy: [
-      'Faixa da missão (my-merge-radar): este chat tem uma faixa acima do prompt que resume a missão para o usuário, que mantém muitos chats abertos.',
-      `Ao começar trabalho com várias etapas, chame mcp__my-merge-radar__mission_update com título, feature, sprint, resumo curto e as stories.`,
+      'Faixa da missão (my-radar): este chat tem uma faixa acima do prompt que resume a missão para o usuário, que mantém muitos chats abertos.',
+      `Ao começar trabalho com várias etapas, chame mcp__my-radar__mission_update com título, feature, sprint, resumo curto e as stories.`,
       'O título e o resumo são para leigo: diga o que está sendo feito em português simples, sem hash de commit, nome de branch ou sigla sem explicação.',
       'Atualize-a sempre que uma story entrar, sair, começar, terminar ou travar, e no fim de cada entrega. Não chame em conversas sem trabalho de várias etapas.',
     ].join(' '),
@@ -255,7 +255,7 @@ export async function checkAgainstSources($: EngineInterface, p: ProjectSources,
   return w.badRef(m.ref, list)
 }
 
-// Cartão público da missão, lido por outros plugins (ex.: my-merge-radar) para mostrar
+// Cartão público da missão, lido por outros plugins (ex.: my-radar) para mostrar
 // todos os chats juntos: ~/.claude/mission-band/sessions/<sessionId>.json.
 export async function publish($: EngineInterface): Promise<void> {
   const m = await read($, mission)
@@ -283,7 +283,7 @@ export async function publish($: EngineInterface): Promise<void> {
 
 // Escolhe o emoji deste chat sem repetir o de outro chat aberto. O que já tem fica com ele; o
 // primeiro pedido (`wanted`, o emblema do Claude) só vale se estiver livre. Grava a escolha em
-// ~/.claude/mission-band/emoji/<sessionId>.json, que o my-merge-radar também lê.
+// ~/.claude/mission-band/emoji/<sessionId>.json, que o my-radar também lê.
 export async function settleEmoji(
   $: EngineInterface,
   wanted: string,
@@ -306,7 +306,7 @@ export async function settleEmoji(
   return { emoji, ownName: own?.name ?? '' }
 }
 
-// Abre o painel do my-merge-radar, quando instalado.
+// Abre o painel do my-radar, quando instalado.
 async function openRadar($: EngineInterface): Promise<void> {
   try {
     await $.command.run({ command: 'my-radar' })
@@ -442,7 +442,7 @@ export async function bandSection($: EngineInterface): Promise<{ id: string; tex
     const sources = await projectSources($).catch(() => null)
     const w = await words($)
     const text = sources === null ? w.policy : `${w.policy}${w.sources(sources.sources.join(', '))}`
-    return { id: 'my-merge-radar:mission-band', text, scope: 'session' }
+    return { id: 'my-radar:mission-band', text, scope: 'session' }
 }
 
 export const registerBand: Register = (on, options) => {
@@ -453,7 +453,7 @@ export const registerBand: Register = (on, options) => {
   on('command.run', { command: 'title' }, async ($, e) => ({ text: await titleCommand($, e.args) }))
   on('command.run', { command: 'titulo' }, async ($, e) => ({ text: await titleCommand($, e.args) }))
 
-  on('tool.run', { tool: 'mcp__my-merge-radar__mission_update' }, async ($, e) => {
+  on('tool.run', { tool: 'mcp__my-radar__mission_update' }, async ($, e) => {
     const w = await words($)
     const parsed = parse(e as unknown as Record<string, unknown>, await $.clock.now(), w)
     if (typeof parsed === 'string') return { deny: parsed }
@@ -483,7 +483,7 @@ export const registerBand: Register = (on, options) => {
   })
 
   on('tool.call', ($, e, next) => {
-    if (e.tool !== 'mcp__my-merge-radar__mission_update') worked = true
+    if (e.tool !== 'mcp__my-radar__mission_update') worked = true
 
     return next(e)
   })
@@ -498,10 +498,10 @@ export const registerBand: Register = (on, options) => {
     return next(e)
   })
 
-  // O que o chat está fazendo, para o my-merge-radar: trabalhando (desde o começo do turno), esperando
+  // O que o chat está fazendo, para o my-radar: trabalhando (desde o começo do turno), esperando
   // uma permissão ou uma resposta a uma pergunta (desde quando passou a esperar) ou parado.
   on('classic.PreToolUse', async ($, e, next) => {
-    if (e.tool === 'mcp__my-merge-radar__mission_update') return next(e)
+    if (e.tool === 'mcp__my-radar__mission_update') return next(e)
     const now = await $.clock.now()
     const lang = await bandLang($)
     const doing = describe(e.tool, e, lang)

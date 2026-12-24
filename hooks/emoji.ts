@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 // Emoji de identificação: cada chat aberto (em qualquer projeto) tem um emoji só dele, que abre o
-// título do chat ("🦊 Corrigindo o login"). O my-merge-radar resolve pela mesma regra (collect.py,
+// título do chat ("🦊 Corrigindo o login"). O my-radar resolve pela mesma regra (collect.py,
 // "chat_emojis"): mudar aqui é mudar lá.
 //
 // Regra: cada chat aberto reivindica um emoji, com a data em que passou a usá-lo. Em ordem dessa

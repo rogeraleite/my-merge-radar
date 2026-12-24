@@ -306,7 +306,7 @@ export type Lang = 'en' | 'pt'
 
 declare module 'claude-code' {
   interface PluginState {
-    'my-merge-radar': {
+    'my-radar': {
       snapshot: Shaped<Snapshot | null>
       view: Shaped<View>
       busy: string | null

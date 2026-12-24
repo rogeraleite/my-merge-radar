@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collects the state of a Git repository's branches for the My Merge Radar pane.
+"""Collects the state of a Git repository's branches for the My Radar pane.
 
 Usage:
   collect.py snapshot <cwd> [--self <sessionId>] [--ff-ttl <seconds>] [--lang en|pt]
@@ -788,7 +788,7 @@ def conversation_history(main_root, worktree_paths, extra_cwds=()):
             if os.path.isdir(d):
                 dirs.add(d)
     key = hashlib.sha1(main_root.encode()).hexdigest()[:12]
-    cache_path = os.path.join(TMP, f"my-merge-radar-history-{key}.json")
+    cache_path = os.path.join(TMP, f"my-radar-history-{key}.json")
     try:
         cache = json.load(open(cache_path, encoding="utf-8"))
         if cache.get("v") != 4:
@@ -1149,7 +1149,7 @@ def pulse_facts(cwd, ledger):
     out.append("### Commits (first-parent, newest first)\n" + log)
     out.append("### Files\n" + (files_section(root, rng) if since else "(whole history: read the repository)"))
     key = hashlib.sha1(root.encode()).hexdigest()[:12]
-    path = os.path.join(TMP, f"my-merge-radar-pulse-{key}-{p['number']}.md")
+    path = os.path.join(TMP, f"my-radar-pulse-{key}-{p['number']}.md")
     try:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write("\n".join(out) + "\n")
@@ -1207,7 +1207,7 @@ def flutterflow(main_root, ttl):
     except OSError:
         pass
     key = hashlib.sha1(main_root.encode()).hexdigest()[:12]
-    cache = os.path.join(TMP, f"my-merge-radar-ff-{key}.json")
+    cache = os.path.join(TMP, f"my-radar-ff-{key}.json")
     try:
         cached = json.load(open(cache, encoding="utf-8"))
         if time.time() - cached.get("ts", 0) < ttl:
@@ -1217,7 +1217,7 @@ def flutterflow(main_root, ttl):
         pass
     # Never run the CLI inside the repository: it rewrites .flutterflow/config.yaml and upgrades
     # its SDK there. Run it in a minimal copy under the temp folder, created once.
-    sandbox = os.path.join(TMP, f"my-merge-radar-ff-sandbox-{key}")
+    sandbox = os.path.join(TMP, f"my-radar-ff-sandbox-{key}")
     try:
         os.makedirs(os.path.join(sandbox, ".flutterflow"), exist_ok=True)
         for rel in (os.path.join(".flutterflow", "config.yaml"), "pubspec.yaml"):

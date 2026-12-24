@@ -5,11 +5,11 @@ import type { Snapshot } from '../types'
 import { agentIcon, mergeParts, span } from './register'
 
 const PANE = {
-  plugin: 'my-merge-radar',
+  plugin: 'my-radar',
   component: 'Pane',
-  requestId: 'my-merge-radar',
+  requestId: 'my-radar',
   props: {
-    title: 'Merge Radar',
+    title: 'My Radar',
     isFocused: false,
     bodyColumns: 80,
     placement: 'dock',
@@ -522,7 +522,7 @@ const composeIn = async ($: never, on: never, isRepo: boolean, id = 'commit-titl
   const composed = await ($ as unknown as { prompt: { compose: (i: unknown) => Promise<{ sections: { id: string; text: string }[] }> } }).prompt.compose({
     model: 'claude-opus-5-5', promptModel: 'claude-opus-5-5', surfaces: ['vscode'], tools: ['Bash'], outputStyle: null, traits: [],
   })
-  return composed.sections.find(x => x.id === `my-merge-radar:${id}`)
+  return composed.sections.find(x => x.id === `my-radar:${id}`)
 }
 
 test('asks for commit titles that start in plain language, in a Git repository', async ($, on) => {
@@ -600,7 +600,7 @@ const startWith = async ($: never, on: never, isRepo: boolean, commands: string[
 }
 
 test('opens the pane by itself in a Git repository', async ($, on) => {
-  expect(await startWith($ as never, on as never, true)).toContain('my-merge-radar')
+  expect(await startWith($ as never, on as never, true)).toContain('my-radar')
 })
 
 test('stays closed outside Git', async ($, on) => {
@@ -627,7 +627,7 @@ const startIn = async ($: never, on: never) => {
 
 test('speaks English by default, even when Claude Code speaks Portuguese', async ($, on) => {
   const { commands, tools } = await startIn($ as never, on as never)
-  expect(commands).toContain('my-radar: Open the merge radar: branches, commits, conversations, sprint and what is safe to merge')
+  expect(commands).toContain('my-radar: Open the radar: branches, commits, conversations, sprint and what is safe to merge')
   expect(commands.some(c => c.startsWith('title: '))).toBe(true)
   expect(commands.some(c => c.startsWith('titulo: '))).toBe(false)
   expect(tools[0]?.title).toBe('Chat mission')
@@ -637,7 +637,7 @@ test('speaks English by default, even when Claude Code speaks Portuguese', async
 test('the language option switches the pane and the band to Portuguese', { options: { language: 'pt' } }, async ($, on) => {
   const { commands, tools } = await startIn($ as never, on as never)
   expect(commands.some(c => c.startsWith('titulo: '))).toBe(true)
-  expect(commands.some(c => c.startsWith('my-radar: Abre o radar de merge'))).toBe(true)
+  expect(commands.some(c => c.startsWith('my-radar: Abre o radar:'))).toBe(true)
   expect(commands.some(c => c.startsWith('title: '))).toBe(false)
   expect(tools[0]?.title).toBe('Missão do chat')
   expect(tools[0]?.description).toContain('Atualiza a faixa da missão')

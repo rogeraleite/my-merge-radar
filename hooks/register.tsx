@@ -25,42 +25,42 @@ import type {
 import { bandSection, bandStart, registerBand } from './band'
 import { CHAT_COLORS, optionLang } from './shared'
 
-const PANE = 'my-merge-radar'
+const PANE = 'my-radar'
 const REFRESH_MS = 60_000
 
-const snapshot = atom({ plugin: 'my-merge-radar', key: 'snapshot' } as const, null, { shape: 'snap-4' })
+const snapshot = atom({ plugin: 'my-radar', key: 'snapshot' } as const, null, { shape: 'snap-4' })
 const view = atom(
-  { plugin: 'my-merge-radar', key: 'view' } as const,
+  { plugin: 'my-radar', key: 'view' } as const,
   { expanded: [], msgFor: null, showGraph: true, showMerged: false, diff: null, confirmDelete: null, showEpics: false } as View,
   { shape: 'view-2' },
 )
 // The language the pane and the band speak, as session.start resolved it; band.tsx reads the same key.
-const langAtom = atom({ plugin: 'my-merge-radar', key: 'lang' } as const, 'en' as Lang)
-const busy = atom({ plugin: 'my-merge-radar', key: 'busy' } as const, null)
-const error = atom({ plugin: 'my-merge-radar', key: 'error' } as const, null)
+const langAtom = atom({ plugin: 'my-radar', key: 'lang' } as const, 'en' as Lang)
+const busy = atom({ plugin: 'my-radar', key: 'busy' } as const, null)
+const error = atom({ plugin: 'my-radar', key: 'error' } as const, null)
 // The graph commit whose card is open, by full hash.
-const openCommit = atom({ plugin: 'my-merge-radar', key: 'openCommit' } as const, null)
+const openCommit = atom({ plugin: 'my-radar', key: 'openCommit' } as const, null)
 // The open chat whose card is open in the agents strip, by session id.
-const openAgent = atom({ plugin: 'my-merge-radar', key: 'openAgent' } as const, null)
+const openAgent = atom({ plugin: 'my-radar', key: 'openAgent' } as const, null)
 // How many graph commits are drawn; "Show more" adds GRAPH_STEP and reads further when needed.
 const GRAPH_STEP = 60
-const graphLimit = atom({ plugin: 'my-merge-radar', key: 'graphLimit' } as const, GRAPH_STEP)
+const graphLimit = atom({ plugin: 'my-radar', key: 'graphLimit' } as const, GRAPH_STEP)
 const summaries = atom(
-  { plugin: 'my-merge-radar', key: 'summaries' } as const,
+  { plugin: 'my-radar', key: 'summaries' } as const,
   {} as Record<string, Summary>,
   { shape: 'sum-1' },
 )
 const explanations = atom(
-  { plugin: 'my-merge-radar', key: 'explanations' } as const,
+  { plugin: 'my-radar', key: 'explanations' } as const,
   {} as Record<string, Explanation>,
   { shape: 'exp-1' },
 )
 const titlesAtom = atom(
-  { plugin: 'my-merge-radar', key: 'titles' } as const,
+  { plugin: 'my-radar', key: 'titles' } as const,
   { done: {}, pending: false, failed: null } as Titles,
   { shape: 'tit-1' },
 )
-const deletedAtom = atom({ plugin: 'my-merge-radar', key: 'deleted' } as const, [] as Deleted[])
+const deletedAtom = atom({ plugin: 'my-radar', key: 'deleted' } as const, [] as Deleted[])
 
 // Module variables start over at every reload, which is what the timer needs.
 let timer: Timer | null = null
@@ -80,9 +80,9 @@ const TITLES_PER_PRESS = 40
 
 const STRINGS = {
   en: {
-    title: 'Merge Radar',
-    commandDescription: 'Open the merge radar: branches, commits, conversations, sprint and what is safe to merge',
-    opened: 'Merge Radar opened. It refreshes every minute.',
+    title: 'My Radar',
+    commandDescription: 'Open the radar: branches, commits, conversations, sprint and what is safe to merge',
+    opened: 'My Radar opened. It refreshes every minute.',
     refreshing: 'Refreshing…',
     collectFailed: 'Collection failed: ',
     loadingDiff: (b: string) => `Loading the diff of ${b}…`,
@@ -169,7 +169,7 @@ const STRINGS = {
       'Use only the material; when a commit is unclear, describe what its files show. ' +
       'Answer only JSON: {"titles": [{"sha": "<hash>", "text": "..."}]}.',
     commitPolicy:
-      "Commit titles (asked by the user's My Merge Radar pane): start the first line of every commit message with a " +
+      "Commit titles (asked by the user's My Radar pane): start the first line of every commit message with a " +
       'short plain-language sentence, like the title of a story, saying what this conversation delivered, where in the ' +
       'product and what for, as someone who uses or runs the product would put it (for example "Cart shows the shipping ' +
       'fee before payment"). Then " · " (space, middle dot, space) and the technical title in the format the project already ' +
@@ -178,7 +178,7 @@ const STRINGS = {
       'technical part follows that format.',
     closing: (push: boolean) =>
       [
-        "Closing the chat (asked by the user's My Merge Radar pane). When everything the user asked for in this " +
+        "Closing the chat (asked by the user's My Radar pane). When everything the user asked for in this " +
           'conversation is delivered and verified, close it without waiting to be asked. Skip this if you are a subagent, or ' +
           "if the conversation changed no files. The project's own instructions win wherever they say otherwise.",
         push
@@ -252,7 +252,7 @@ const STRINGS = {
     mergeRequest: (b: Branch, base: string, blockers: string) =>
       [
         `I want to merge the branch ${b.name} into ${base}.`,
-        `Blockers the Merge Radar pane shows right now:`,
+        `Blockers the My Radar pane shows right now:`,
         blockers,
         `Check these points again before changing anything. If everything is clear, ${
           b.harness?.slug
@@ -323,7 +323,7 @@ const STRINGS = {
     pulseRequest: (n: number, dir: string, facts: string, marker: string, last: string | null) =>
       [
         `Write version pulse ${n} of this project: the report of what the last epics delivered.`,
-        `Facts gathered by the Merge Radar pane (epics, commits, changed files by kind, tests by type): ${facts}`,
+        `Facts gathered by the My Radar pane (epics, commits, changed files by kind, tests by type): ${facts}`,
         `Read that file, then check the code, tests and docs it names before you state anything.`,
         ``,
         `1. Create ${dir}/pulse-${String(n).padStart(3, '0')}.html: one self-contained HTML page (inline CSS, no external`,
@@ -341,9 +341,9 @@ const STRINGS = {
       ].join('\n'),
   },
   pt: {
-    title: 'Radar de merge',
-    commandDescription: 'Abre o radar de merge: branches, commits, conversas, sprint e o que é seguro mergear',
-    opened: 'Radar de merge aberto. Ele se atualiza a cada minuto.',
+    title: 'Radar',
+    commandDescription: 'Abre o radar: branches, commits, conversas, sprint e o que é seguro mergear',
+    opened: 'Radar aberto. Ele se atualiza a cada minuto.',
     refreshing: 'Atualizando…',
     collectFailed: 'Falha ao coletar: ',
     loadingDiff: (b: string) => `Carregando o diff de ${b}…`,
@@ -430,7 +430,7 @@ const STRINGS = {
       'mantenha termos técnicos em inglês (bottom sheet, dropdown, role). Use só o material; quando um commit não estiver ' +
       'claro, descreva o que os arquivos mostram. Responda só JSON: {"titles": [{"sha": "<hash>", "text": "..."}]}.',
     commitPolicy:
-      'Títulos de commit (pedido do painel Radar de merge do usuário): comece a primeira linha de toda mensagem de commit ' +
+      'Títulos de commit (pedido do painel Radar do usuário): comece a primeira linha de toda mensagem de commit ' +
       'com uma frase curta em linguagem humana, como título de uma história, dizendo o que esta conversa entregou, onde no ' +
       'produto e para quê, do jeito que quem usa ou opera o produto diria (por exemplo "Carrinho mostra o frete ' +
       'antes do pagamento"). Depois, " · " (espaço, ponto médio, espaço) e o título técnico no formato que o projeto já ' +
@@ -439,7 +439,7 @@ const STRINGS = {
       'esse formato.',
     closing: (push: boolean) =>
       [
-        'Encerramento do chat (pedido do painel Radar de merge do usuário). Quando tudo o que o usuário pediu nesta conversa ' +
+        'Encerramento do chat (pedido do painel Radar do usuário). Quando tudo o que o usuário pediu nesta conversa ' +
           'estiver entregue e verificado, encerre sem esperar que ele peça. Ignore esta seção se você for um subagente ou se a ' +
           'conversa não alterou arquivos. As instruções do próprio projeto vencem onde disserem outra coisa.',
         push
@@ -514,7 +514,7 @@ const STRINGS = {
     mergeRequest: (b: Branch, base: string, blockers: string) =>
       [
         `Quero integrar a frente ${b.name} na ${base}.`,
-        `Bloqueios que o painel Radar de merge mostrou agora:`,
+        `Bloqueios que o painel Radar mostrou agora:`,
         blockers,
         `Confira esses pontos de novo antes de mexer em qualquer coisa. Se estiver tudo limpo, ${
           b.harness?.slug
@@ -587,7 +587,7 @@ const STRINGS = {
     pulseRequest: (n: number, dir: string, facts: string, marker: string, last: string | null) =>
       [
         `Escreva o version pulse ${n} deste projeto: o relatório do que as últimas epics entregaram.`,
-        `Fatos reunidos pelo painel Radar de merge (epics, commits, arquivos por tipo, testes por tipo): ${facts}`,
+        `Fatos reunidos pelo painel Radar (epics, commits, arquivos por tipo, testes por tipo): ${facts}`,
         `Leia esse arquivo e confira no código, nos testes e nos docs o que ele cita antes de afirmar qualquer coisa.`,
         ``,
         `1. Crie ${dir}/pulse-${String(n).padStart(3, '0')}.html: uma página HTML autocontida (CSS inline, sem arquivos`,
@@ -1233,8 +1233,8 @@ export const register: Register = (on, options) => {
     if (!(await inGit)) return composed
     const s = STRINGS[await read($, langAtom)]
     const added = [
-      ...(titles ? [{ id: 'my-merge-radar:commit-titles', text: s.commitPolicy, scope: 'session' as const }] : []),
-      ...(closing === 'off' ? [] : [{ id: 'my-merge-radar:chat-closing', text: s.closing(closing === 'push'), scope: 'session' as const }]),
+      ...(titles ? [{ id: 'my-radar:commit-titles', text: s.commitPolicy, scope: 'session' as const }] : []),
+      ...(closing === 'off' ? [] : [{ id: 'my-radar:chat-closing', text: s.closing(closing === 'push'), scope: 'session' as const }]),
     ]
     return { sections: [...composed.sections, ...added] }
   })
