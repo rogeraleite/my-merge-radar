@@ -581,7 +581,7 @@ const startWith = async ($: never, on: never, isRepo: boolean, commands: string[
   o('store.get', () => ({ value: null, version: 0 }))
   o('command.register', (_$: unknown, e: unknown) => {
     commands.push(`${(e as { name: string }).name}: ${(e as { description: string }).description}`)
-    return { value: { command: 'my-merge-radar' } }
+    return { value: { command: 'my-radar' } }
   })
   o('clock.every', () => ({ value: { cancel() {} } }))
   o('process.run', async (_$: unknown, e: unknown) => {
@@ -627,7 +627,7 @@ const startIn = async ($: never, on: never) => {
 
 test('speaks English by default, even when Claude Code speaks Portuguese', async ($, on) => {
   const { commands, tools } = await startIn($ as never, on as never)
-  expect(commands).toContain('my-merge-radar: Open the merge radar: branches, commits, conversations, sprint and what is safe to merge')
+  expect(commands).toContain('my-radar: Open the merge radar: branches, commits, conversations, sprint and what is safe to merge')
   expect(commands.some(c => c.startsWith('title: '))).toBe(true)
   expect(commands.some(c => c.startsWith('titulo: '))).toBe(false)
   expect(tools[0]?.title).toBe('Chat mission')
@@ -637,7 +637,7 @@ test('speaks English by default, even when Claude Code speaks Portuguese', async
 test('the language option switches the pane and the band to Portuguese', { options: { language: 'pt' } }, async ($, on) => {
   const { commands, tools } = await startIn($ as never, on as never)
   expect(commands.some(c => c.startsWith('titulo: '))).toBe(true)
-  expect(commands.some(c => c.startsWith('my-merge-radar: Abre o radar de merge'))).toBe(true)
+  expect(commands.some(c => c.startsWith('my-radar: Abre o radar de merge'))).toBe(true)
   expect(commands.some(c => c.startsWith('title: '))).toBe(false)
   expect(tools[0]?.title).toBe('Missão do chat')
   expect(tools[0]?.description).toContain('Atualiza a faixa da missão')

@@ -24,7 +24,7 @@ Or from a shell:
 claude plugin install my-merge-radar --marketplace rogeraleite/my-merge-radar --scope user
 ```
 
-Then run `/reload-plugins` (or start a new session) and open the pane with `/my-merge-radar`.
+Then run `/reload-plugins` (or start a new session) and open the pane with `/my-radar`.
 
 Requirements: Git and Python 3 on the `PATH`. The FlutterFlow CLI is optional (see below).
 
@@ -183,7 +183,7 @@ A chat reads the option when it starts: run `/reload-plugins`, or open a new cha
 
 ## Opening by itself
 
-The pane opens by itself when a conversation starts inside a Git repository. Outside Git it stays closed, and `/my-merge-radar` opens it anywhere. Turn off the `autoOpen` option in `/plugin` to open it only on request.
+The pane opens by itself when a conversation starts inside a Git repository. Outside Git it stays closed, and `/my-radar` opens it anywhere. Turn off the `autoOpen` option in `/plugin` to open it only on request.
 
 ## Optional conventions
 
@@ -240,7 +240,7 @@ To find the conversations of each branch, the collector reads the transcripts of
 
 ## Em português
 
-Painel ao lado do chat do Claude Code que mostra as branches de um repositório Git como o GitHub, as conversas do Claude trabalhando em cada uma e o que é seguro mergear na `main`. Ele também pede a toda conversa do Claude que comece o título de cada commit com uma frase em linguagem humana, seguida de ` · ` e do título técnico de sempre; o gráfico mostra a frase em destaque e marca, com cor e emblema, qual chat aberto fez cada commit e onde cada um está agora. Quando o repositório registra a publicação (tag ou branch `piloto`/`production`, ou um commit como `docs: pilot published with image main-abc1234`), o gráfico marca com 🚀 o commit que está no ar e, com uma barra laranja, o que ainda não foi publicado. Quando o que você pediu fica pronto, a conversa termina com um cartão dizendo que pode ser fechada; com a opção `chatClosing` em `push`, ela antes faz commit, merge na `main` e push. Instale com `/plugin install my-merge-radar --marketplace rogeraleite/my-merge-radar` e abra com `/my-merge-radar`. O mod fala inglês por padrão; para usá-lo em português (painel, faixa da missão, datas e o que ele pede ao Claude), ponha a opção `language` em `pt` em `/plugin`, ou `echo '{"language":"pt"}' | claude plugin configure my-merge-radar@roger-mods --values-stdin`, e rode `/reload-plugins`. Em `auto`, segue o idioma do Claude Code e depois o do sistema.
+Painel ao lado do chat do Claude Code que mostra as branches de um repositório Git como o GitHub, as conversas do Claude trabalhando em cada uma e o que é seguro mergear na `main`. Ele também pede a toda conversa do Claude que comece o título de cada commit com uma frase em linguagem humana, seguida de ` · ` e do título técnico de sempre; o gráfico mostra a frase em destaque e marca, com cor e emblema, qual chat aberto fez cada commit e onde cada um está agora. Quando o repositório registra a publicação (tag ou branch `piloto`/`production`, ou um commit como `docs: pilot published with image main-abc1234`), o gráfico marca com 🚀 o commit que está no ar e, com uma barra laranja, o que ainda não foi publicado. Quando o que você pediu fica pronto, a conversa termina com um cartão dizendo que pode ser fechada; com a opção `chatClosing` em `push`, ela antes faz commit, merge na `main` e push. Instale com `/plugin install my-merge-radar --marketplace rogeraleite/my-merge-radar` e abra com `/my-radar`. O mod fala inglês por padrão; para usá-lo em português (painel, faixa da missão, datas e o que ele pede ao Claude), ponha a opção `language` em `pt` em `/plugin`, ou `echo '{"language":"pt"}' | claude plugin configure my-merge-radar@roger-mods --values-stdin`, e rode `/reload-plugins`. Em `auto`, segue o idioma do Claude Code e depois o do sistema.
 
 ## License
 

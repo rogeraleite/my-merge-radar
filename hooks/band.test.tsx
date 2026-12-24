@@ -291,7 +291,7 @@ test('o botão Radar abre o painel do my-merge-radar', PT, async ($, on) => {
     await ui.press({ key: 'radar' } as never)
     await ui.unmount()
   }
-  expect(ran).toEqual(['my-merge-radar', 'my-merge-radar'])
+  expect(ran).toEqual(['my-radar', 'my-radar'])
 })
 
 test('emoji de identificação: quem chegou antes fica, o outro ganha um livre', async () => {

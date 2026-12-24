@@ -309,7 +309,7 @@ export async function settleEmoji(
 // Abre o painel do my-merge-radar, quando instalado.
 async function openRadar($: EngineInterface): Promise<void> {
   try {
-    await $.command.run({ command: 'my-merge-radar' })
+    await $.command.run({ command: 'my-radar' })
   } catch {
     $.ui.toast((await words($)).radarDown)
   }

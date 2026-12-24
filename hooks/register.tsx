@@ -720,7 +720,7 @@ async function openPane($: EngineInterface): Promise<void> {
 }
 
 // Opened by itself at the start of a conversation, only inside a Git repository.
-// No Git, or no folder: the pane stays closed and /my-merge-radar still opens it.
+// No Git, or no folder: the pane stays closed and /my-radar still opens it.
 async function openIfRepo($: EngineInterface): Promise<void> {
   inGit ??= isRepo($)
   if (await inGit) await openPane($)
@@ -1216,7 +1216,7 @@ export const register: Register = (on, options) => {
     const lang = await resolveLang($, options.language)
     await update($, langAtom, () => lang)
     await bandStart($, lang).catch(() => undefined)
-    await $.command.register({ name: 'my-merge-radar', description: STRINGS[lang].commandDescription })
+    await $.command.register({ name: 'my-radar', description: STRINGS[lang].commandDescription })
     if (options.autoOpen !== false) void openIfRepo($)
     return next(e)
   })
@@ -1239,7 +1239,7 @@ export const register: Register = (on, options) => {
     return { sections: [...composed.sections, ...added] }
   })
 
-  on('command.run', { command: 'my-merge-radar' }, async $ => {
+  on('command.run', { command: 'my-radar' }, async $ => {
     await openPane($)
     return { text: STRINGS[await read($, langAtom)].opened }
   })
