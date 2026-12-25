@@ -711,12 +711,14 @@ async function isRepo($: EngineInterface): Promise<boolean> {
   }
 }
 
-async function openPane($: EngineInterface): Promise<void> {
+// Whether a surface draws the pane now.
+export async function openPane($: EngineInterface): Promise<boolean> {
   void loadKept($)
   const lang = await read($, langAtom)
-  await $.ui.open({ id: PANE, title: STRINGS[lang].title })
+  const opened = await $.ui.open({ id: PANE, title: STRINGS[lang].title })
   if (!timer) timer = $.clock.every(REFRESH_MS, () => void refresh($))
   void refresh($)
+  return opened.isPlaced
 }
 
 // Opened by itself at the start of a conversation, only inside a Git repository.

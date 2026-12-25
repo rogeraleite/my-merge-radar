@@ -1,3 +1,4 @@
+import { openPane } from './register'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
@@ -376,11 +377,11 @@ export async function settleEmoji(
   return { emoji, ownName: own?.isNamed ? stripEmoji(own.name) : '' }
 }
 
-// Abre o painel do my-radar, quando instalado.
+// Abre o painel direto no clique. Por `$.command.run` o pedido entrava na fila do chat e só rodava
+// quando o Claude parava: com ele trabalhando, o botão parecia morto.
 async function openRadar($: EngineInterface): Promise<void> {
-  try {
-    await $.command.run({ command: 'my-radar' })
-  } catch {
+  const isOpen = await openPane($).catch(() => false)
+  if (!isOpen) {
     $.ui.toast((await words($)).radarDown)
   }
 }
@@ -438,6 +439,14 @@ async function heading($: EngineInterface, m: Mission | null, w: BandStrings): P
 
 const STATUSES: readonly StoryStatus[] = ['todo', 'doing', 'done', 'blocked']
 const GLYPH: Record<StoryStatus, string> = { todo: '□', doing: '◧', done: '■', blocked: '▨' }
+// O quadrado de cada etapa onde há imagem: verde cheio = feito, amarelo pulsando = em andamento, só o
+// contorno = a fazer, vermelho = bloqueado. A animação é SMIL, que roda mesmo com o Svg como imagem.
+export function storySquare(status: StoryStatus): string {
+  const fill = { todo: 'none', doing: '#f5b50b', done: '#22a55b', blocked: '#e5484d' }[status]
+  const stroke = status === 'todo' ? '#9aa3af' : fill
+  const pulse = status === 'doing' ? '<animate attributeName="fill-opacity" values="1;0.2;1" dur="1.4s" repeatCount="indefinite"/>' : ''
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><rect x="1" y="1" width="12" height="12" rx="2.5" fill="${fill}" stroke="${stroke}" stroke-width="1.5">${pulse}</rect></svg>`
+}
 const COLOR: Record<StoryStatus, string> = { todo: 'inactive', doing: 'warning', done: 'success', blocked: 'error' }
 
 const schema = (f: BandStrings['field']) =>
@@ -676,7 +685,7 @@ export const registerBand: Register = (on, options) => {
   on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => {
     const dialog = await next(e)
     if (e.surface !== 'vscode') return dialog
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Svg } = $.ui.resolve(e)
     const m = await read($, mission)
     const w = await words($)
     const { emoji, title } = await heading($, m, w)
@@ -690,14 +699,14 @@ export const registerBand: Register = (on, options) => {
           {stories.length === 0 ? (
             <Text dimColor>{w.noSteps}</Text>
           ) : (
-            <Text>
+            <Box flexDirection="row" alignItems="center" gap={1}>
               <Text dimColor>
-                {stories.filter(s => s.status === 'done').length}/{stories.length}{' '}
+                {stories.filter(s => s.status === 'done').length}/{stories.length}
               </Text>
               {stories.map(s => (
-                <Text color={COLOR[s.status]}>{GLYPH[s.status]} </Text>
+                <Svg source={storySquare(s.status)} alt={`${s.id} · ${w.status[s.status]}`} width={14} height={14} />
               ))}
-            </Text>
+            </Box>
           )}
         </Box>
         {dialog}
@@ -711,7 +720,11 @@ export const registerBand: Register = (on, options) => {
     const m = await read($, mission)
     if (e.props.hasSurvey) return next(e)
 
-    const { Box, Text, Button, Input } = $.ui.resolve(e)
+    const table = $.ui.resolve(e)
+    const { Box, Text, Button, Input } = table
+    // VS Code e celular desenham só o `label` de um Button, em texto: lá o quadrado é um Svg solto e
+    // a faixa aberta lista a etapa de cada um (essas telas não têm hover).
+    const Svg = (e.surface === 'vscode' || e.surface === 'mobile') && 'Svg' in table ? table.Svg : undefined
     await read($, tick)
     const lang = await bandLang($)
     const w = BAND[lang]
@@ -777,20 +790,24 @@ export const registerBand: Register = (on, options) => {
           {m === null ? (
             <Text dimColor>{w.noSteps}</Text>
           ) : (
-          <Box flexDirection="row" alignItems="center">
+          <Box flexDirection="row" alignItems="center" gap={Svg ? 1 : 0}>
             <Text dimColor>
               {done}/{stories.length}{' '}
             </Text>
             {stories.map(s => (
               <Box key={`sq-${s.id}`} hover={{ scope: `mb-${s.id}` }}>
-                <Button
-                  key={`sqb-${s.id}`}
-                  plain
-                  label={`${s.id} · ${LABEL[s.status]}`}
-                  onPress={() => void update($, inspected, x => (x === s.id ? null : s.id))}
-                >
-                  <Text color={COLOR[s.status]}>{GLYPH[s.status]}</Text>
-                </Button>
+                {Svg ? (
+                  <Svg source={storySquare(s.status)} alt={`${s.id} · ${LABEL[s.status]}`} width={14} height={14} />
+                ) : (
+                  <Button
+                    key={`sqb-${s.id}`}
+                    plain
+                    label={`${s.id} · ${LABEL[s.status]}`}
+                    onPress={() => void update($, inspected, x => (x === s.id ? null : s.id))}
+                  >
+                    <Text color={COLOR[s.status]}>{GLYPH[s.status]}</Text>
+                  </Button>
+                )}
               </Box>
             ))}
             <Box flexGrow={1} flexShrink={1} paddingLeft={1}>
@@ -807,6 +824,13 @@ export const registerBand: Register = (on, options) => {
         {shownStory && storyLine(shownStory)}
         {m !== null && isOpen && (
           <Box flexDirection="column">
+            {Svg &&
+              stories.map(s => (
+                <Box key={`li-${s.id}`} flexDirection="row" alignItems="center" gap={1}>
+                  <Svg source={storySquare(s.status)} alt={LABEL[s.status]} width={14} height={14} />
+                  <Text wrap="wrap">{s.title}</Text>
+                </Box>
+              ))}
             <Text wrap="wrap">
               {technical !== '' && <Text dimColor>{technical} · </Text>}
               <Text dimColor>{m.sprint} · </Text>

@@ -3,7 +3,7 @@ import type { TestBody } from 'claude-code/testing'
 
 import { describe } from './activity'
 import { POOL, leadingEmoji, norm, resolve, stripEmoji } from './emoji'
-import { ago, opening } from './band'
+import { ago, opening, storySquare } from './band'
 import { colorOf } from './shared'
 
 // The band's own tests speak Portuguese; the English ones say so.
@@ -157,7 +157,7 @@ test('ao reabrir o chat, a faixa volta com título, emoji e quadrados; /clear co
   let ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
   expect((await ui.find({ type: 'Text', text: /Título meu/ }))?.text).toBe('🦊 Título meu')
   expect((await ui.find({ type: 'Text', text: /1\/3/ }))?.text).toContain('1/3')
-  expect((await ui.find({ key: 'sqb-S2' }))?.props.label).toBe('S2 · em andamento')
+  expect(await ui.find({ type: 'Svg', alt: 'S2 · em andamento' } as never)).toBeTruthy()
   await ui.unmount()
   // O emoji gravado não ganha data nova: quem chegou antes continua com ele.
   expect(JSON.parse(files['/home/r/.claude/mission-band/emoji/abc-123.json'] ?? '{}').since).toBe(7)
@@ -185,7 +185,7 @@ test('no VS Code, a faixa resumida vai junto da pergunta do Claude', PT, async (
   const ask = { plugin: 'my-radar', component: 'AskUserQuestion', requestId: 'q1', props: { tool: 'AskUserQuestion', questions: [] } } as const
   const ui = await $.ui.mount({ ...ask, surface: 'vscode' } as never)
   expect(await ui.find({ type: 'Text', text: /V6-006 Cascata/ })).toBeTruthy()
-  expect((await ui.find({ type: 'Text', text: /1\/3/ }))?.text).toContain('■ ◧ □')
+  expect((await ui.findAll({ type: 'Svg' })).map(x => x.props.alt)).toEqual(['S1 · feito', 'S2 · em andamento', 'S3 · a fazer'])
   await ui.unmount()
   // Onde a faixa não some, a pergunta fica como é.
   const term = await $.ui.mount({ ...ask, surface: 'terminal' } as never)
@@ -206,13 +206,35 @@ test('clicar num quadrado mostra a story que ele representa', PT, async ($, on) 
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
   await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-radar__mission_update', ...MISSION } as never)
-  const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ key: 'sqb-S3' }))?.props.label).toBe('S3 · a fazer')
   await ui.press({ key: 'sqb-S3' } as never)
   const shown = await ui.find({ type: 'Text', text: /^S3 · a fazer — Snapshot na nota$/ })
   expect(shown).toBeTruthy()
   await ui.press({ key: 'sqb-S3' } as never)
   await ui.unmount()
+})
+
+// O VS Code e o celular desenham só o `label` de um Button: a etapa virava o texto "1 · feito".
+test('no VS Code e no celular as etapas são quadrados: verde feito, amarelo animado, vazio a fazer', PT, async ($, on) => {
+  on('clock.now', () => ({ value: 1 }) as never)
+  await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-radar__mission_update', ...MISSION } as never)
+  for (const surface of ['vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const squares = await ui.findAll({ type: 'Svg' })
+    expect(squares.map(s => s.props.source)).toEqual(['done', 'doing', 'todo'].map(s => storySquare(s as never)))
+    expect(await ui.find({ key: 'sqb-S1' })).toBeFalsy()
+    // Aberta, a faixa diz qual etapa é cada quadrado.
+    await ui.press({ key: 'expand' } as never)
+    expect((await ui.findAll({ type: 'Svg' })).length).toBe(6)
+    expect(await ui.find({ type: 'Text', text: /^Snapshot na nota$/ })).toBeTruthy()
+    await ui.press({ key: 'expand' } as never)
+    await ui.unmount()
+  }
+  expect(storySquare('done')).toContain('fill="#22a55b"')
+  expect(storySquare('done')).not.toContain('<animate')
+  expect(storySquare('doing')).toContain('<animate')
+  expect(storySquare('todo')).toContain('fill="none"')
 })
 
 test('grava o que o chat está fazendo, quando espera o usuário e quando parou', PT, async ($, on) => {
@@ -376,9 +398,26 @@ test('com fontes declaradas no projeto, ref e source são conferidos', PT, async
   await ui.unmount()
 })
 
-test('o botão Radar abre o painel do my-radar', PT, async ($, on) => {
+// O comando /my-radar entra na fila e espera o Claude parar: o botão não pode depender dele.
+test('o botão Radar abre o painel na hora, sem passar pela fila de comandos', PT, async ($, on) => {
+  const opened: string[] = []
   const ran: string[] = []
+  const toasts: string[] = []
+  let isPlaced = true
   on('clock.now', () => ({ value: 1 }) as never)
+  on('clock.every', () => ({ value: () => undefined }) as never)
+  on('session.root', () => ({ value: '/repo' }) as never)
+  on('session.id', () => ({ value: 's1' }) as never)
+  on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: 'x' } }) as never)
+  on('store.get', () => ({ value: undefined }) as never)
+  on('ui.toast', (_$, e) => {
+    toasts.push(JSON.stringify(e))
+    return { value: undefined } as never
+  })
+  on('ui.open', (_$, e) => {
+    opened.push((e as unknown as { id: string }).id)
+    return { value: isPlaced ? { isPlaced } : { isPlaced, reason: 'no-surface' } } as never
+  })
   on('command.run', (_$, e) => {
     ran.push((e as unknown as { command: string }).command)
     return { text: 'ok' } as never
@@ -389,7 +428,16 @@ test('o botão Radar abre o painel do my-radar', PT, async ($, on) => {
     await ui.press({ key: 'radar' } as never)
     await ui.unmount()
   }
-  expect(ran).toEqual(['my-radar', 'my-radar'])
+  expect(opened).toEqual(['my-radar', 'my-radar'])
+  expect(ran).toEqual([])
+  expect(toasts).toEqual([])
+
+  // Sem onde desenhar o painel, o botão avisa em vez de ficar mudo.
+  isPlaced = false
+  const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  await ui.press({ key: 'radar' } as never)
+  await ui.unmount()
+  expect(toasts.join()).toContain('Radar indisponível agora.')
 })
 
 test('emoji de identificação: quem chegou antes fica, o outro ganha um livre', async () => {
@@ -467,7 +515,7 @@ test('in English by default: the band, the tool reply and the /title command', a
   const ran = await ($.tool as unknown as { run: (i: unknown) => Promise<unknown> }).run({ tool: 'mcp__my-radar__mission_update', ...MISSION } as never)
   expect(JSON.stringify(ran)).toContain('Band updated: 1/3 done.')
   const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
-  expect((await ui.find({ key: 'sqb-S3' }))?.props.label).toBe('S3 · to do')
+  expect(await ui.find({ type: 'Svg', alt: 'S3 · to do' } as never)).toBeTruthy()
   expect((await ui.find({ key: 'expand' }))?.props.label).toBe('open the band')
   await ui.press({ key: 'expand' } as never)
   expect((await ui.find({ type: 'Text', text: /now:/ }))?.text).toContain('Tela do contador')
